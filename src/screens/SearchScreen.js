@@ -3,6 +3,7 @@ import React, {useState, useEffect, useMemo, useRef, useCallback} from 'react';
 import {
   View,
   Text,
+  Image,
   TextInput,
   TouchableOpacity,
   FlatList,
@@ -19,7 +20,7 @@ import colors from '../theme/colors';
 import AddControl from '../components/AddControl';
 import CartBar from '../components/CartBar';
 import {useCart} from '../context/CartContext';
-import {fruits, discountPercent} from '../data/fruits';
+import {discountPercent} from '../data/fruits';
 
 const RECENT_KEY = '@dkd_recent_searches';
 const MAX_RECENT = 6;
@@ -38,7 +39,15 @@ const SearchScreen = ({navigation, route}) => {
   const insets = useSafeAreaInsets();
   const inputRef = useRef(null);
 
-  const {cart, addToCart, removeFromCart, cartCount} = useCart();
+const {
+  cart,
+  products,
+  loading,
+  error,
+  addToCart,
+  removeFromCart,
+  cartCount,
+} = useCart();
 
   // Text that arrived from voice search on the Home page (if any).
   const incomingQuery = route?.params?.query?.trim() || '';
@@ -131,13 +140,13 @@ const SearchScreen = ({navigation, route}) => {
 
     const terms = query.split(/\s+/);
 
-    return fruits.filter(item => {
-      const haystack =
-        `${item.name} ${item.category} ${item.description}`.toLowerCase();
+return products.filter(item => {
+  const haystack =
+    `${item.name} ${item.category} ${item.description}`.toLowerCase();
 
-      return terms.every(term => haystack.includes(term));
-    });
-  }, [query, isSearching]);
+  return terms.every(term => haystack.includes(term));
+});
+}, [query, isSearching, products]);
 
   const applyTerm = term => {
     setSearch(term);
@@ -157,9 +166,23 @@ const SearchScreen = ({navigation, route}) => {
 
     return (
       <View style={styles.resultRow}>
-        <View style={[styles.resultImage, {backgroundColor: item.bg}]}>
-          <Text style={styles.resultEmoji}>{item.emoji}</Text>
-        </View>
+<View
+  style={[
+    styles.resultImage,
+    {backgroundColor: item.bg || colors.primaryLight},
+  ]}>
+  {item.imageUrl ? (
+    <Image
+      source={{uri: item.imageUrl}}
+      style={{width: '100%', height: '100%', borderRadius: 14}}
+      resizeMode="cover"
+    />
+  ) : (
+    <Text style={styles.resultEmoji}>
+      {item.emoji || '🍎'}
+    </Text>
+  )}
+</View>
 
         <View style={styles.resultInfo}>
           <Text style={styles.resultName} numberOfLines={1}>
@@ -316,6 +339,17 @@ const SearchScreen = ({navigation, route}) => {
       </View>
 
       {/* BODY */}
+{isSearching && loading && (
+  <Text style={{textAlign: 'center', marginTop: 20}}>
+    Loading fruits...
+  </Text>
+)}
+
+{isSearching && error && (
+  <Text style={{textAlign: 'center', marginTop: 20, color: 'red'}}>
+    {error}
+  </Text>
+)}
       {!isSearching ? (
         renderIdleState()
       ) : (

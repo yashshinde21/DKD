@@ -5,7 +5,7 @@ import {
   Text,
   StyleSheet,
 } from 'react-native';
-
+import ProductDetailsScreen from '../screens/ProductDetailsScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {NavigationContainer} from '@react-navigation/native';
@@ -328,6 +328,15 @@ const AppNavigator = () => {
             options={{
               headerShown: false,
               animation: 'fade',
+            }}
+          />
+          <Stack.Screen
+            name="ProductDetails"
+            component={ProductDetailsScreen}
+            options={{
+              title: 'Product Details',
+              headerShown: true,
+              animation: 'slide_from_right',
             }}
           />
 

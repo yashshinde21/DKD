@@ -1,8 +1,9 @@
-import React, {useState, useRef, useEffect} from 'react';
+import React, {useState, useRef, useEffect, useMemo} from 'react';
 
 import {
   View,
   Text,
+  Image,
   TouchableOpacity,
   ScrollView,
   FlatList,
@@ -21,7 +22,7 @@ import AddControl from '../components/AddControl';
 import CartBar from '../components/CartBar';
 import VoiceSearchModal from '../components/VoiceSearchModal';
 import {useCart} from '../context/CartContext';
-import {categories, fruits, deals, discountPercent} from '../data/fruits';
+import {categories as defaultCategories, discountPercent} from '../data/fruits';
 import {
   loadAddressState,
   syncAddressStateWithServer,
@@ -40,7 +41,15 @@ const HomeScreen = ({navigation, route}) => {
   const [voiceVisible, setVoiceVisible] = useState(false);
 
   // Cart is shared with the Search screen through context.
-  const {cart, addToCart, removeFromCart, cartCount} = useCart();
+const {
+  cart,
+  products,
+  loading,
+  error,
+  addToCart,
+  removeFromCart,
+  cartCount,
+} = useCart();
 
   // Refs for the automatic deals slider.
   const dealListRef = useRef(null);
@@ -75,6 +84,35 @@ const HomeScreen = ({navigation, route}) => {
   // Deals + bulk banner are only shown on the "All" view, so a selected
   // category shows its products right under the category row.
   const showPromos = selectedCategory === 'All';
+  const categories = useMemo(() => {
+  const availableCategories = [
+    ...new Set(products.map(item => item.category).filter(Boolean)),
+  ];
+
+  return [
+    {name: 'All', emoji: '🧺'},
+    ...availableCategories.map(name => {
+      const existing = defaultCategories.find(
+        category => category.name === name,
+      );
+      return {name, emoji: existing?.emoji || '🍎'};
+    }),
+  ];
+}, [products]);
+
+const deals = useMemo(
+  () =>
+    products
+      .filter(item => Number(item.mrp) > Number(item.price))
+      .sort((a, b) => discountPercent(b) - discountPercent(a))
+      .slice(0, 5),
+  [products],
+);
+
+const filteredFruits = products.filter(
+  item =>
+    selectedCategory === 'All' || item.category === selectedCategory,
+);
 
   // Load saved addresses, and refresh whenever this screen regains focus
   // (for example after the user edits addresses in Profile).
@@ -141,7 +179,7 @@ const HomeScreen = ({navigation, route}) => {
     }, 3500);
 
     return () => clearInterval(timer);
-  }, [showPromos]);
+ }, [showPromos, deals.length]);
 
   // Reset deals position whenever the deals come back into view.
   useEffect(() => {
@@ -180,14 +218,9 @@ const HomeScreen = ({navigation, route}) => {
     navigation.navigate('Search', {query: text, fromVoice: true});
   };
 
-  // Category filtering.
-  const filteredFruits = fruits.filter(
-    item => selectedCategory === 'All' || item.category === selectedCategory,
-  );
-
   // Deal card.
   const renderDeal = ({item}) => (
-    <View style={[styles.dealCard, {backgroundColor: item.bg}]}>
+<View style={[styles.dealCard, {backgroundColor: item.bg || colors.primaryLight}]}>
       <View style={styles.dealContent}>
         <View style={styles.dealBadge}>
           <Text style={styles.dealDiscount}>{discountPercent(item)}% OFF</Text>
@@ -214,7 +247,17 @@ const HomeScreen = ({navigation, route}) => {
         </View>
       </View>
 
-      <Text style={styles.dealEmoji}>{item.emoji}</Text>
+{item.imageUrl ? (
+  <Image
+    source={{uri: item.imageUrl}}
+    style={{width: 100, height: 100, borderRadius: 12}}
+    resizeMode="cover"
+  />
+) : (
+  <Text style={styles.dealEmoji}>
+    {item.emoji || '🍎'}
+  </Text>
+)}
     </View>
   );
 
@@ -427,49 +470,83 @@ const HomeScreen = ({navigation, route}) => {
               {filteredFruits.length} products
             </Text>
           </View>
+          {loading && (
+            <Text style={{textAlign: 'center', marginVertical: 20}}>
+              Loading fresh fruits...
+            </Text>
+          )}
+
+          {error && (
+            <Text style={{textAlign: 'center', marginVertical: 20, color: 'red'}}>
+              {error}
+            </Text>
+          )}
 
           <View style={styles.productGrid}>
             {filteredFruits.map(fruit => {
               const off = discountPercent(fruit);
 
               return (
-                <View key={fruit.id} style={styles.productCard}>
-                  <View
-                    style={[styles.productImage, {backgroundColor: fruit.bg}]}>
-                    {off > 0 && (
-                      <View style={styles.offBadge}>
-                        <Text style={styles.offBadgeText}>{off}% OFF</Text>
-                      </View>
-                    )}
 
-                    <Text style={styles.fruitEmoji}>{fruit.emoji}</Text>
-                  </View>
+<TouchableOpacity
+  key={fruit.id}
+  style={styles.productCard}
+  activeOpacity={0.85}
+  onPress={() =>
+    navigation.navigate('ProductDetails', {
+      product: fruit,
+    })
+  }>
+  <View
+    style={[
+      styles.productImage,
+      {backgroundColor: fruit.bg || colors.primaryLight},
+    ]}>
+    {off > 0 && (
+      <View style={styles.offBadge}>
+        <Text style={styles.offBadgeText}>{off}% OFF</Text>
+      </View>
+    )}
 
-                  <Text style={styles.productUnit}>{fruit.unit}</Text>
+    {fruit.imageUrl ? (
+      <Image
+        source={{uri: fruit.imageUrl}}
+        style={{width: '100%', height: '100%', borderRadius: 14}}
+        resizeMode="cover"
+      />
+    ) : (
+      <Text style={styles.fruitEmoji}>
+        {fruit.emoji || '🍎'}
+      </Text>
+    )}
+  </View>
 
-                  <Text style={styles.productName} numberOfLines={1}>
-                    {fruit.name}
-                  </Text>
+  <Text style={styles.productUnit}>{fruit.unit}</Text>
 
-                  <Text style={styles.productDescription} numberOfLines={1}>
-                    {fruit.description}
-                  </Text>
+  <Text style={styles.productName} numberOfLines={1}>
+    {fruit.name}
+  </Text>
 
-                  <View style={styles.productBottom}>
-                    <View>
-                      <Text style={styles.price}>₹{fruit.price}</Text>
+  <Text style={styles.productDescription} numberOfLines={1}>
+    {fruit.description}
+  </Text>
 
-                      {off > 0 && <Text style={styles.mrp}>₹{fruit.mrp}</Text>}
-                    </View>
+  <View style={styles.productBottom}>
+    <View>
+      <Text style={styles.price}>₹{fruit.price}</Text>
 
-                    <AddControl
-                      qty={cart[fruit.id] || 0}
-                      onAdd={() => addToCart(fruit.id)}
-                      onRemove={() => removeFromCart(fruit.id)}
-                      color={colors.primary}
-                    />
-                  </View>
-                </View>
+      {off > 0 && <Text style={styles.mrp}>₹{fruit.mrp}</Text>}
+    </View>
+
+    <AddControl
+      qty={cart[fruit.id] || 0}
+      onAdd={() => addToCart(fruit.id)}
+      onRemove={() => removeFromCart(fruit.id)}
+      color={colors.primary}
+    />
+  </View>
+</TouchableOpacity>
+
               );
             })}
           </View>

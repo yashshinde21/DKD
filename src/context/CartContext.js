@@ -1,10 +1,41 @@
-import React, {createContext, useContext, useState, useMemo, useCallback} from 'react';
-import {fruits} from '../data/fruits';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useMemo,
+  useCallback,
+  useEffect,
+} from 'react';
+
+import {getAvailableFruits} from '../services/fruitService';
 
 const CartContext = createContext(null);
 
 export const CartProvider = ({children}) => {
   const [cart, setCart] = useState({});
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  // Load fruits from Firestore.
+  const fetchProducts = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      const fruitList = await getAvailableFruits();
+      setProducts(fruitList);
+    } catch (err) {
+      console.error('Fruit loading error:', err);
+      setError(err.message || 'Unable to load fruits.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchProducts();
+  }, [fetchProducts]);
 
   const addToCart = useCallback(id => {
     setCart(previous => ({
@@ -35,16 +66,43 @@ export const CartProvider = ({children}) => {
 
   const cartTotal = useMemo(
     () =>
-      fruits.reduce((sum, item) => sum + item.price * (cart[item.id] || 0), 0),
-    [cart],
+      products.reduce(
+        (sum, item) => sum + Number(item.price || 0) * (cart[item.id] || 0),
+        0,
+      ),
+    [cart, products],
   );
 
   const value = useMemo(
-    () => ({cart, addToCart, removeFromCart, cartCount, cartTotal}),
-    [cart, addToCart, removeFromCart, cartCount, cartTotal],
+    () => ({
+      cart,
+      products,
+      loading,
+      error,
+      fetchProducts,
+      addToCart,
+      removeFromCart,
+      cartCount,
+      cartTotal,
+    }),
+    [
+      cart,
+      products,
+      loading,
+      error,
+      fetchProducts,
+      addToCart,
+      removeFromCart,
+      cartCount,
+      cartTotal,
+    ],
   );
 
-  return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
+  return (
+    <CartContext.Provider value={value}>
+      {children}
+    </CartContext.Provider>
+  );
 };
 
 export const useCart = () => {

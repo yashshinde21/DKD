@@ -27,6 +27,7 @@ import {
   loadAddressState,
   syncAddressStateWithServer,
 } from '../utils/addressHelpers';
+import {fetchFruits} from '../data/firestoreService';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const SLIDE_GAP = 12;
@@ -569,7 +570,10 @@ const filteredFruits = products.filter(
         )}
 
         {/* FLOATING CART BAR */}
-        <CartBar bottom={16} />
+        <CartBar
+              bottom={16}
+              onPress={() => navigation.navigate('Cart')}
+            />
       </View>
 
       {/* VOICE SEARCH SHEET (listens on Home, results open on Search) */}

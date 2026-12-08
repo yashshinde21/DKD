@@ -1,10 +1,11 @@
+
 import React from 'react';
-import {View, Text, TouchableOpacity, Alert, StyleSheet} from 'react-native';
+import {View, Text, TouchableOpacity, StyleSheet} from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import colors from '../theme/colors';
 import {useCart} from '../context/CartContext';
 
-const CartBar = ({bottom = 16}) => {
+const CartBar = ({bottom = 16, onPress}) => {
   const {cartCount, cartTotal} = useCart();
 
   if (cartCount === 0) {
@@ -15,17 +16,14 @@ const CartBar = ({bottom = 16}) => {
     <TouchableOpacity
       style={[styles.cartBar, {bottom}]}
       activeOpacity={0.9}
-      onPress={() =>
-        Alert.alert(
-          'Your Cart',
-          `${cartCount} item${cartCount > 1 ? 's' : ''} • ₹${cartTotal}`,
-        )
-      }>
+      onPress={onPress}>
       <View>
         <Text style={styles.cartBarCount}>
           {cartCount} item{cartCount > 1 ? 's' : ''}
         </Text>
-        <Text style={styles.cartBarTotal}>₹{cartTotal}</Text>
+        <Text style={styles.cartBarTotal}>
+          ₹{Number(cartTotal).toFixed(2)}
+        </Text>
       </View>
 
       <View style={styles.cartBarAction}>
@@ -58,24 +56,20 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     shadowOffset: {width: 0, height: 4},
   },
-
   cartBarCount: {
     color: 'rgba(255,255,255,0.85)',
     fontSize: 12,
     fontWeight: '700',
   },
-
   cartBarTotal: {
     color: colors.white,
     fontSize: 18,
     fontWeight: '900',
   },
-
   cartBarAction: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-
   cartBarActionText: {
     color: colors.white,
     fontSize: 15,

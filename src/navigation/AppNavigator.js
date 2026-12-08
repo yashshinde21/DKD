@@ -20,6 +20,9 @@ import OTPScreen from '../screens/OTPScreen';
 import RegisterScreen from '../screens/RegisterScreen';
 import HomeScreen from '../screens/HomeScreen';
 import SearchScreen from '../screens/SearchScreen';
+import CartScreen from '../screens/CartScreen';
+import CheckoutScreen from '../screens/CheckoutScreen';
+import OrdersScreen from '../screens/OrdersScreen';
 
 import {useCart} from '../context/CartContext';
 import API from '../data/api';
@@ -94,25 +97,26 @@ const MainTabs = ({route}) => {
         }}
       />
 
-      <Tab.Screen
-        name="OrderAgain"
-        component={ComingSoonScreen}
-        options={{tabBarLabel: 'Order Again'}}
-      />
+        <Tab.Screen
+          name="OrderAgain"
+          component={OrdersScreen}
+          options={{tabBarLabel: 'My Orders'}}
+        />
 
-      <Tab.Screen
-        name="Cart"
-        component={ComingSoonScreen}
-        options={{
-          tabBarBadge: cartCount > 0 ? cartCount : undefined,
-          tabBarBadgeStyle: {
-            backgroundColor: colors.primary,
-            color: '#FFFFFF',
-            fontSize: 10,
-            fontWeight: '800',
-          },
-        }}
-      />
+        <Tab.Screen
+          name="Cart"
+          component={CartScreen}
+          options={{
+            tabBarLabel: 'Cart',
+            tabBarBadge: cartCount > 0 ? cartCount : undefined,
+            tabBarBadgeStyle: {
+              backgroundColor: colors.primary,
+              color: '#FFFFFF',
+              fontSize: 10,
+              fontWeight: '800',
+            },
+          }}
+        />
 
       <Tab.Screen
         name="Profile"
@@ -192,17 +196,23 @@ const AppNavigator = () => {
           error.response?.data || error.message,
         );
 
-        // Invalid or expired token.
-        if (status === 401 || status === 403) {
-          await AsyncStorage.multiRemove([
-            'dkd_token',
-            'dkd_user',
-            'dkd_mode',
-          ]);
 
-          setInitialRoute('Login');
-          return;
-        }
+          // Invalid or expired token.
+          if (status === 401 || status === 403) {
+            const keysToRemove = [
+              'dkd_token',
+              'dkd_user',
+              'dkd_mode',
+            ];
+
+            for (const key of keysToRemove) {
+              await AsyncStorage.removeItem(key);
+            }
+
+            setInitialRoute('Login');
+            return;
+          }
+
 
         // Profile not found.
         if (status === 404) {
@@ -336,6 +346,15 @@ const AppNavigator = () => {
             options={{
               title: 'Product Details',
               headerShown: true,
+              animation: 'slide_from_right',
+            }}
+          />
+
+          <Stack.Screen
+            name="Checkout"
+            component={CheckoutScreen}
+            options={{
+              headerShown: false,
               animation: 'slide_from_right',
             }}
           />

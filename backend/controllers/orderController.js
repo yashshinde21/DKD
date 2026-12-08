@@ -167,3 +167,53 @@ export const placeOrder = async (req, res) => {
     });
   }
 };
+
+export const getMyOrders = async (req, res) => {
+  try {
+    const customerEmail = req.user.email?.trim().toLowerCase();
+
+    if (!customerEmail) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required.',
+      });
+    }
+
+    const snapshot = await db
+      .collection('orders')
+      .where('customerEmail', '==', customerEmail)
+      .get();
+
+    const orders = snapshot.docs.map(doc => {
+      const data = doc.data();
+
+      return {
+        ...data,
+        orderId: doc.id,
+        createdAt: data.createdAt?.toDate
+          ? data.createdAt.toDate().toISOString()
+          : null,
+        updatedAt: data.updatedAt?.toDate
+          ? data.updatedAt.toDate().toISOString()
+          : null,
+      };
+    });
+
+    orders.sort(
+      (a, b) =>
+        new Date(b.createdAt || 0) - new Date(a.createdAt || 0),
+    );
+
+    return res.status(200).json({
+      success: true,
+      orders,
+    });
+  } catch (error) {
+    console.error('GET MY ORDERS ERROR:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to fetch your orders.',
+    });
+  }
+};

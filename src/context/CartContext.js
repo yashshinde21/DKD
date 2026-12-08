@@ -59,6 +59,12 @@ export const CartProvider = ({children}) => {
     });
   }, []);
 
+      const clearCart = useCallback(() => {
+      setCart({});
+    }, []);
+
+    
+
   const cartCount = useMemo(
     () => Object.values(cart).reduce((sum, qty) => sum + qty, 0),
     [cart],
@@ -82,19 +88,21 @@ export const CartProvider = ({children}) => {
       fetchProducts,
       addToCart,
       removeFromCart,
+      clearCart,
       cartCount,
       cartTotal,
     }),
     [
-      cart,
-      products,
-      loading,
-      error,
-      fetchProducts,
-      addToCart,
-      removeFromCart,
-      cartCount,
-      cartTotal,
+    cart,
+    products,
+    loading,
+    error,
+    fetchProducts,
+    addToCart,
+    removeFromCart,
+    clearCart,
+    cartCount,
+    cartTotal,
     ],
   );
 

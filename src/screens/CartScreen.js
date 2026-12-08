@@ -12,21 +12,25 @@ import colors from '../theme/colors';
 const money = value => `₹${Number(value || 0).toFixed(2)}`;
 
 const CartScreen = ({navigation}) => {
-  const {cart, products, cartCount, cartTotal, addToCart, removeFromCart} =
-    useCart();
+const {
+  cart,
+  products,
+  cartCount,
+  cartTotal,
+  addToCart,
+  removeFromCart,
+  deleteFromCart,
+} = useCart();
   const focused = useIsFocused();
   const [removeTarget, setRemoveTarget] = useState(null);
 
   const cartItems = products.filter(item => (cart[item.id] || 0) > 0);
   const hasItems = cartItems.length > 0;
 
-  const confirmRemove = () => {
-    const quantity = cart[removeTarget.id] || 0;
-    for (let i = 0; i < quantity; i += 1) {
-      removeFromCart(removeTarget.id);
-    }
-    setRemoveTarget(null);
-  };
+const confirmRemove = () => {
+  deleteFromCart(removeTarget.id);
+  setRemoveTarget(null);
+};
 
   const renderItem = ({item}) => {
     const quantity = cart[item.id] || 0;

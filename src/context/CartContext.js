@@ -1,3 +1,4 @@
+
 import React, {
   createContext,
   useContext,
@@ -7,6 +8,8 @@ import React, {
   useEffect,
 } from 'react';
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import API from '../data/api';
 import {getAvailableFruits} from '../services/fruitService';
 
 const CartContext = createContext(null);
@@ -33,52 +36,232 @@ export const CartProvider = ({children}) => {
     }
   }, []);
 
+  // Fetch the logged-in customer's cart from backend.
+  const refreshCart = useCallback(async () => {
+    try {
+      const token = await AsyncStorage.getItem('dkd_token');
+
+      if (!token) {
+        setCart({});
+        return false;
+      }
+
+      const response = await API.get('/cart', {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const savedItems = response.data?.cart?.items || {};
+
+      setCart(savedItems);
+      return true;
+    } catch (err) {
+      console.error(
+        'FETCH CART ERROR:',
+        err.response?.data || err.message,
+      );
+
+      setError(
+        err.response?.data?.message || 'Unable to load your cart.',
+      );
+
+      return false;
+    }
+  }, []);
+
+  // Add one fruit to the customer's cart.
+  const addToCart = useCallback(async id => {
+    try {
+      const token = await AsyncStorage.getItem('dkd_token');
+
+      if (!token) {
+        setError('Please login to add fruits to your cart.');
+        return false;
+      }
+
+      await API.post(
+        '/cart/add',
+        {
+          productId: String(id),
+          quantity: 1,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+
+      setCart(previous => ({
+        ...previous,
+        [id]: (previous[id] || 0) + 1,
+      }));
+
+      setError(null);
+      return true;
+    } catch (err) {
+      console.error(
+        'ADD TO CART ERROR:',
+        err.response?.data || err.message,
+      );
+
+      setError(
+        err.response?.data?.message || 'Unable to add fruit to cart.',
+      );
+
+      return false;
+    }
+  }, []);
+
+  // Remove an entire fruit from the cart.
+  const deleteFromCart = useCallback(async id => {
+    try {
+      const token = await AsyncStorage.getItem('dkd_token');
+
+      if (!token) {
+        return false;
+      }
+
+      await API.delete(`/cart/${encodeURIComponent(String(id))}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      setCart(previous => {
+        const next = {...previous};
+        delete next[id];
+        return next;
+      });
+
+      return true;
+    } catch (err) {
+      console.error(
+        'DELETE CART ITEM ERROR:',
+        err.response?.data || err.message,
+      );
+
+      setError(
+        err.response?.data?.message || 'Unable to remove fruit.',
+      );
+
+      return false;
+    }
+  }, []);
+
+  // Decrease the quantity of a fruit by one.
+  const removeFromCart = useCallback(async id => {
+    try {
+      const token = await AsyncStorage.getItem('dkd_token');
+      const quantity = cart[id] || 0;
+
+      if (!token || quantity <= 0) {
+        return false;
+      }
+
+      if (quantity === 1) {
+        return await deleteFromCart(id);
+      }
+
+      await API.patch(
+        '/cart/update',
+        {
+          productId: String(id),
+          quantity: quantity - 1,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+
+      setCart(previous => ({
+        ...previous,
+        [id]: quantity - 1,
+      }));
+
+      return true;
+    } catch (err) {
+      console.error(
+        'UPDATE CART ERROR:',
+        err.response?.data || err.message,
+      );
+
+      setError(
+        err.response?.data?.message || 'Unable to update cart quantity.',
+      );
+
+      return false;
+    }
+  }, [cart, deleteFromCart]);
+
+  // Clear the backend cart.
+  const clearCart = useCallback(async () => {
+    try {
+      const token = await AsyncStorage.getItem('dkd_token');
+
+      if (!token) {
+        return false;
+      }
+
+      await API.delete('/cart', {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      setCart({});
+      return true;
+    } catch (err) {
+      console.error(
+        'CLEAR CART ERROR:',
+        err.response?.data || err.message,
+      );
+
+      setError(
+        err.response?.data?.message || 'Unable to clear your cart.',
+      );
+
+      return false;
+    }
+  }, []);
+
+  // Clear only local cart state during logout.
+  // This does NOT delete the Firestore cart.
+  const clearLocalCart = useCallback(() => {
+    setCart({});
+  }, []);
+
+  // Load fruits when CartProvider mounts.
   useEffect(() => {
     fetchProducts();
   }, [fetchProducts]);
 
-  const addToCart = useCallback(id => {
-    setCart(previous => ({
-      ...previous,
-      [id]: (previous[id] || 0) + 1,
-    }));
-  }, []);
-
-  const removeFromCart = useCallback(id => {
-    setCart(previous => {
-      const quantity = (previous[id] || 0) - 1;
-      const next = {...previous};
-
-      if (quantity <= 0) {
-        delete next[id];
-      } else {
-        next[id] = quantity;
-      }
-
-      return next;
-    });
-  }, []);
-
-      const clearCart = useCallback(() => {
-      setCart({});
-    }, []);
-
-    
-
+  // Calculate total quantity of cart items.
   const cartCount = useMemo(
-    () => Object.values(cart).reduce((sum, qty) => sum + qty, 0),
+    () =>
+      Object.values(cart).reduce(
+        (sum, qty) => sum + qty,
+        0,
+      ),
     [cart],
   );
 
+  // Calculate total cart price.
   const cartTotal = useMemo(
     () =>
       products.reduce(
-        (sum, item) => sum + Number(item.price || 0) * (cart[item.id] || 0),
+        (sum, item) =>
+          sum +
+          Number(item.price || 0) * (cart[item.id] || 0),
         0,
       ),
     [cart, products],
   );
 
+  // Share cart data and functions across screens.
   const value = useMemo(
     () => ({
       cart,
@@ -86,23 +269,29 @@ export const CartProvider = ({children}) => {
       loading,
       error,
       fetchProducts,
+      refreshCart,
       addToCart,
       removeFromCart,
+      deleteFromCart,
       clearCart,
+      clearLocalCart,
       cartCount,
       cartTotal,
     }),
     [
-    cart,
-    products,
-    loading,
-    error,
-    fetchProducts,
-    addToCart,
-    removeFromCart,
-    clearCart,
-    cartCount,
-    cartTotal,
+      cart,
+      products,
+      loading,
+      error,
+      fetchProducts,
+      refreshCart,
+      addToCart,
+      removeFromCart,
+      deleteFromCart,
+      clearCart,
+      clearLocalCart,
+      cartCount,
+      cartTotal,
     ],
   );
 

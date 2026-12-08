@@ -19,7 +19,7 @@ export const getCart = async (req, res) => {
     if (!cartSnapshot.exists) {
       return res.status(200).json({
         success: true,
-        cart: {items: []},
+        cart: {items: {}},
       });
     }
 

@@ -1,3 +1,4 @@
+
 import React, {useEffect, useState, useCallback} from 'react';
 import {
   View,
@@ -10,6 +11,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 
+import {useCart} from '../context/CartContext';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useIsFocused} from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -18,6 +20,7 @@ import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityI
 import API from '../data/api';
 import colors from '../theme/colors';
 import AddressBottomSheet from '../components/AddressBottomSheet';
+
 import {
   loadAddressState,
   syncAddressStateWithServer,
@@ -58,12 +61,21 @@ const Section = ({title, children}) => (
 const InfoRow = ({icon, label, value, last, valueStyle}) => (
   <View style={[styles.infoRow, !last && styles.rowDivider]}>
     <View style={styles.iconBox}>
-      <MaterialCommunityIcons name={icon} size={20} color={colors.primary} />
+      <MaterialCommunityIcons
+        name={icon}
+        size={20}
+        color={colors.primary}
+      />
     </View>
 
     <View style={styles.rowContent}>
       <Text style={styles.infoLabel}>{label}</Text>
-      <Text style={[styles.infoValue, !value && styles.infoMissing, valueStyle]}>
+      <Text
+        style={[
+          styles.infoValue,
+          !value && styles.infoMissing,
+          valueStyle,
+        ]}>
         {value || 'Not provided'}
       </Text>
     </View>
@@ -73,138 +85,126 @@ const InfoRow = ({icon, label, value, last, valueStyle}) => (
 /* ---------------- SCREEN ---------------- */
 
 const ProfileScreen = ({navigation}) => {
+  const {clearLocalCart} = useCart();
+
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  // Only the focused tab controls the status bar, so Home and Profile
-  // no longer fight over its colour.
   const isFocused = useIsFocused();
 
-  // Saved addresses (same data and same bottom sheet as the Home page).
+  // Saved addresses
   const [addresses, setAddresses] = useState([]);
   const [selectedAddressId, setSelectedAddressId] = useState(null);
   const [addressSheetVisible, setAddressSheetVisible] = useState(false);
 
   /* ---------------- FETCH PROFILE ---------------- */
 
-const fetchProfile = useCallback(async () => {
-  try {
-    setError(false);
+  const fetchProfile = useCallback(async () => {
+    try {
+      setError(false);
 
-    // Display saved customer information immediately
-    const cachedUser = await AsyncStorage.getItem('dkd_user');
+      // Display saved customer information immediately
+      const cachedUser = await AsyncStorage.getItem('dkd_user');
 
-    if (cachedUser) {
-      const parsedUser = JSON.parse(cachedUser);
-      const cachedProfile = parsedUser.profile || parsedUser;
+      if (cachedUser) {
+        const parsedUser = JSON.parse(cachedUser);
+        const cachedProfile = parsedUser.profile || parsedUser;
 
-      setProfile(cachedProfile);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
+        setProfile(cachedProfile);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
 
-    // Refresh customer information from backend
-    const token = await AsyncStorage.getItem('dkd_token');
+      // Refresh customer information from backend
+      const token = await AsyncStorage.getItem('dkd_token');
 
-    if (!token) {
-      setProfile(null);
-      setError(true);
-      return;
-    }
+      if (!token) {
+        setProfile(null);
+        setError(true);
+        return;
+      }
 
-    const response = await API.get('/auth/customer/me', {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
+      const response = await API.get('/auth/customer/me', {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
 
-    if (response.data?.success && response.data?.user) {
-      const latestUser = response.data.user;
+      if (response.data?.success && response.data?.user) {
+        const latestUser = response.data.user;
 
-      setProfile(latestUser);
+        setProfile(latestUser);
 
-      // Update local cache
-      const existingUser = cachedUser
-        ? JSON.parse(cachedUser)
-        : {};
+        // Update local cache
+        const existingUser = cachedUser
+          ? JSON.parse(cachedUser)
+          : {};
 
-      await AsyncStorage.setItem(
-        'dkd_user',
-        JSON.stringify({
-          ...existingUser,
-          ...latestUser,
-        }),
+        await AsyncStorage.setItem(
+          'dkd_user',
+          JSON.stringify({
+            ...existingUser,
+            ...latestUser,
+          }),
+        );
+      } else if (!cachedUser) {
+        setError(true);
+      }
+    } catch (err) {
+      console.log(
+        'PROFILE ERROR:',
+        err.response?.data || err.message,
       );
-    } else if (!cachedUser) {
-      setError(true);
+
+      // Keep cached profile visible if available
+      if (!profile) {
+        setError(true);
+      }
+    } finally {
+      setLoading(false);
     }
-
-  } catch (err) {
-    console.log(
-      'PROFILE ERROR:',
-      err.response?.data || err.message,
-    );
-
-    // Keep cached profile visible if available
-    if (!profile) {
-      setError(true);
-    }
-  } finally {
-    setLoading(false);
-  }
-}, []);
-
-
-useEffect(() => {
-  const unsubscribe = navigation.addListener('focus', () => {
-    fetchProfile();
-    refreshAddresses();
-  });
-
-  return unsubscribe;
-}, [navigation, fetchProfile, refreshAddresses]);
+  }, []);
 
   /* ---------------- LOAD ADDRESSES ---------------- */
 
-  // Same loading as Home: the phone copy first, then the server (Firebase).
-const refreshAddresses = useCallback(async () => {
-  try {
-    // Show local addresses immediately
-    const localState = await loadAddressState();
+  const refreshAddresses = useCallback(async () => {
+    try {
+      // Show local addresses immediately
+      const localState = await loadAddressState();
 
-    setAddresses(localState.addresses);
-    setSelectedAddressId(localState.selectedId);
+      setAddresses(localState.addresses);
+      setSelectedAddressId(localState.selectedId);
 
-    // Synchronize with server in background
-    syncAddressStateWithServer()
-      .then(synced => {
-        if (synced) {
-          setAddresses(synced.addresses);
-          setSelectedAddressId(synced.selectedId);
-        }
-      })
-      .catch(err => {
-        console.log('BACKGROUND ADDRESS SYNC:', err.message);
-      });
+      // Synchronize with server in background
+      syncAddressStateWithServer()
+        .then(synced => {
+          if (synced) {
+            setAddresses(synced.addresses);
+            setSelectedAddressId(synced.selectedId);
+          }
+        })
+        .catch(err => {
+          console.log('BACKGROUND ADDRESS SYNC:', err.message);
+        });
+    } catch (err) {
+      console.log('ADDRESS LOAD ERROR:', err.message);
+    }
+  }, []);
 
-  } catch (err) {
-    console.log('ADDRESS LOAD ERROR:', err.message);
-  }
-}, []);
+  // Refresh profile and addresses when screen gets focus
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('focus', () => {
+      fetchProfile();
+      refreshAddresses();
+    });
 
-useEffect(() => {
-  const unsubscribe = navigation.addListener('focus', () => {
-    fetchProfile();
-    refreshAddresses();
-  });
+    return unsubscribe;
+  }, [navigation, fetchProfile, refreshAddresses]);
 
-  return unsubscribe;
-}, [navigation, fetchProfile, refreshAddresses]);
-
-  // Called by the address sheet after add / edit / delete / select.
+  // Called by address sheet after add / edit / delete / select
   const handleAddressChange = (updatedAddresses, updatedSelectedId) => {
     setAddresses(updatedAddresses);
     setSelectedAddressId(updatedSelectedId);
@@ -212,54 +212,64 @@ useEffect(() => {
 
   /* ---------------- LOGOUT ---------------- */
 
-const performLogout = async () => {
-  try {
-    setLoggingOut(true);
+  const performLogout = async () => {
+    try {
+      setLoggingOut(true);
 
-    console.log('LOGOUT: Starting...');
+      console.log('LOGOUT: Starting...');
 
-    const keysToRemove = [
-      'dkd_token',
-      'dkd_user',
-      'dkd_mode',
-      'dkd_addresses',
-      'dkd_selected_address',
-      'dkd_addresses_dirty',
-    ];
+      const keysToRemove = [
+        'dkd_token',
+        'dkd_user',
+        'dkd_mode',
+        'dkd_addresses',
+        'dkd_selected_address',
+        'dkd_addresses_dirty',
+      ];
 
-    for (const key of keysToRemove) {
-      await AsyncStorage.removeItem(key);
-      console.log(`LOGOUT: Removed ${key}`);
+      // Clear local login session
+      for (const key of keysToRemove) {
+        await AsyncStorage.removeItem(key);
+        console.log(`LOGOUT: Removed ${key}`);
+      }
+
+      // Verify session is cleared
+      const token = await AsyncStorage.getItem('dkd_token');
+
+      if (token !== null) {
+        throw new Error('Session token could not be cleared.');
+      }
+
+      console.log('LOGOUT: Session cleared successfully');
+
+      // Clear cart from app memory only.
+      // The customer's Firestore cart remains saved.
+      clearLocalCart();
+
+      console.log('LOGOUT: Local cart cleared successfully');
+
+      // Return to Login
+      const rootNavigation =
+        navigation.getParent()?.getParent() ||
+        navigation.getParent() ||
+        navigation;
+
+      rootNavigation.reset({
+        index: 0,
+        routes: [{name: 'Login'}],
+      });
+
+    } catch (err) {
+      console.log('LOGOUT ERROR:', err);
+
+      Alert.alert(
+        'Logout Failed',
+        err.message || 'Unable to logout. Please try again.',
+      );
+
+      setLoggingOut(false);
     }
-
-    // Verify session is cleared
-    const token = await AsyncStorage.getItem('dkd_token');
-
-    if (token !== null) {
-      throw new Error('Session token could not be cleared.');
-    }
-
-    console.log('LOGOUT: Session cleared successfully');
-
-    // Return to Login
-    const rootNavigation = navigation.getParent()?.getParent() || navigation.getParent() || navigation;
-
-    rootNavigation.reset({
-      index: 0,
-      routes: [{name: 'Login'}],
-    });
-
-  } catch (err) {
-    console.log('LOGOUT ERROR:', err);
-
-    Alert.alert(
-      'Logout Failed',
-      err.message || 'Unable to logout. Please try again.',
-    );
-
-    setLoggingOut(false);
-  }
-};
+  };
 
   const handleLogout = () => {
     Alert.alert(
@@ -311,6 +321,7 @@ const performLogout = async () => {
 
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
+
           <Text style={styles.stateText}>
             Loading your profile...
           </Text>
@@ -450,7 +461,7 @@ const performLogout = async () => {
           </Section>
         )}
 
-        {/* DELIVERY ADDRESS (same sheet as Home) */}
+        {/* DELIVERY ADDRESS */}
 
         <View style={styles.section}>
           <View style={styles.addressSectionHeader}>
@@ -554,7 +565,8 @@ const performLogout = async () => {
         </Text>
       </ScrollView>
 
-      {/* DELIVERY ADDRESS BOTTOM SHEET (shared with Home) */}
+      {/* DELIVERY ADDRESS BOTTOM SHEET */}
+
       <AddressBottomSheet
         visible={addressSheetVisible}
         onClose={() => setAddressSheetVisible(false)}

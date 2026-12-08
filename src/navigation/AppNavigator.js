@@ -134,6 +134,7 @@ const AppNavigator = () => {
   const [initialRoute, setInitialRoute] = useState(null);
   const [initialParams, setInitialParams] = useState({});
 
+  const {refreshCart, clearLocalCart} = useCart();
   useEffect(() => {
     const checkLogin = async () => {
       try {
@@ -176,6 +177,9 @@ const AppNavigator = () => {
             'dkd_mode',
             profile.mode || 'Retail',
           );
+
+          // Load the saved cart for the logged-in customer
+          await refreshCart();
 
           setInitialParams({
             name: profile.name,

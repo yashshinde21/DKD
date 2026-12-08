@@ -15,8 +15,10 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import colors from '../theme/colors';
 import API from '../data/api';
+import {useCart} from '../context/CartContext';
 
 const OTPScreen = ({navigation, route}) => {
+  const {refreshCart} = useCart();
   const email = (route?.params?.email || '').trim().toLowerCase();
   const mode = route?.params?.mode || 'Retail';
 
@@ -101,8 +103,10 @@ const handleVerify = async () => {
       user.profile?.mode || mode,
     );
 
-    console.log('DKD SESSION SAVED SUCCESSFULLY');
+    // Load this customer's saved cart
+    await refreshCart();
 
+    console.log('DKD SESSION SAVED SUCCESSFULLY');
     // Existing customer: go directly to Home
     if (user.isProfileComplete) {
       navigation.reset({

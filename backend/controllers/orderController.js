@@ -217,3 +217,85 @@ export const getMyOrders = async (req, res) => {
     });
   }
 };
+
+
+export const cancelOrder = async (req, res) => {
+  try {
+    const customerEmail = req.user.email?.trim().toLowerCase();
+    const {orderId} = req.params;
+
+    if (!customerEmail) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required.',
+      });
+    }
+
+    if (!orderId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Order ID is required.',
+      });
+    }
+
+    const orderRef = db.collection('orders').doc(orderId);
+
+    const result = await db.runTransaction(async transaction => {
+      const orderSnapshot = await transaction.get(orderRef);
+
+      if (!orderSnapshot.exists) {
+        return {
+          status: 404,
+          message: 'Order not found.',
+        };
+      }
+
+      const order = orderSnapshot.data();
+
+      if (order.customerEmail !== customerEmail) {
+        return {
+          status: 404,
+          message: 'Order not found.',
+        };
+      }
+
+      if (order.orderStatus !== 'placed') {
+        return {
+          status: 400,
+          message: 'This order can no longer be cancelled.',
+        };
+      }
+
+      transaction.update(orderRef, {
+        orderStatus: 'cancelled',
+        updatedAt: new Date(),
+      });
+
+      return {
+        status: 200,
+        message: 'Order cancelled successfully.',
+      };
+    });
+
+    if (result.status !== 200) {
+      return res.status(result.status).json({
+        success: false,
+        message: result.message,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: result.message,
+    });
+
+  } catch (error) {
+    console.error('CANCEL ORDER BACKEND ERROR:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to cancel order. Please try again.',
+    });
+  }
+};
+

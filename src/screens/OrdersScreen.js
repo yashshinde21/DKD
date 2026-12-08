@@ -296,11 +296,17 @@ const OrdersScreen = ({navigation}) => {
       );
       setCancelResult({ok: true, message: 'You can find it under Past orders.'});
     } catch (err) {
-      console.error('CANCEL ORDER ERROR:', err.response?.data || err.message);
-      fail(err.response?.data?.message || 'Please try again.');
-    } finally {
-      setCancellingId(null);
-    }
+                console.log('========== CANCEL ORDER DEBUG ==========');
+                console.log('URL:', `/orders/${orderId}/cancel`);
+                console.log('STATUS:', err.response?.status);
+                console.log('RESPONSE:', JSON.stringify(err.response?.data, null, 2));
+                console.log('MESSAGE:', err.message);
+                console.log('========================================');
+
+                fail(err.response?.data?.message || err.message || 'Please try again.');
+                } finally {
+                setCancellingId(null);
+                }
   };
 
   const confirmCancel = order => {

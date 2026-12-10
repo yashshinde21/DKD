@@ -22,6 +22,7 @@ import AddControl from '../components/AddControl';
 import CartBar from '../components/CartBar';
 import VoiceSearchModal from '../components/VoiceSearchModal';
 import {useCart} from '../context/CartContext';
+import {useWishlist} from '../context/WishlistContext';
 import {categories as defaultCategories, discountPercent} from '../data/fruits';
 import {
   loadAddressState,
@@ -41,16 +42,22 @@ const HomeScreen = ({navigation, route}) => {
   const [activeDeal, setActiveDeal] = useState(0);
   const [voiceVisible, setVoiceVisible] = useState(false);
 
-  // Cart is shared with the Search screen through context.
-const {
-  cart,
-  products,
-  loading,
-  error,
-  addToCart,
-  removeFromCart,
-  cartCount,
-} = useCart();
+    // Cart is shared with the Search screen through context.
+  const {
+    cart,
+    products,
+    loading,
+    error,
+    addToCart,
+    removeFromCart,
+    cartCount,
+  } = useCart();
+
+    const {
+      isWishlisted,
+      addToWishlist,
+      removeFromWishlist,
+    } = useWishlist();
 
   // Refs for the automatic deals slider.
   const dealListRef = useRef(null);
@@ -89,6 +96,8 @@ const {
   const availableCategories = [
     ...new Set(products.map(item => item.category).filter(Boolean)),
   ];
+
+  
 
   return [
     {name: 'All', emoji: '🧺'},
@@ -261,6 +270,23 @@ const filteredFruits = products.filter(
 )}
     </View>
   );
+  // ADD THE WISHLIST FUNCTION HERE
+  const handleWishlistToggle = async productId => {
+    try {
+      if (isWishlisted(productId)) {
+        await removeFromWishlist(productId);
+      } else {
+        await addToWishlist(productId);
+      }
+    } catch (error) {
+      Alert.alert(
+        'Wishlist',
+        error.response?.data?.message ||
+          error.message ||
+          'Unable to update wishlist. Please try again.',
+      );
+    }
+  };
 
   return (
     <View style={styles.safeArea}>
@@ -508,6 +534,17 @@ const filteredFruits = products.filter(
         <Text style={styles.offBadgeText}>{off}% OFF</Text>
       </View>
     )}
+
+<TouchableOpacity
+  style={styles.wishlistButton}
+  activeOpacity={0.8}
+  onPress={() => handleWishlistToggle(fruit.id)}>
+  <MaterialCommunityIcons
+    name={isWishlisted(fruit.id) ? 'heart' : 'heart-outline'}
+    size={21}
+    color={isWishlisted(fruit.id) ? '#E53935' : '#555555'}
+  />
+</TouchableOpacity>
 
     {fruit.imageUrl ? (
       <Image
@@ -1010,6 +1047,19 @@ const styles = StyleSheet.create({
   fruitEmoji: {
     fontSize: 54,
   },
+  
+  wishlistButton: {
+  position: 'absolute',
+  top: 8,
+  right: 8,
+  width: 34,
+  height: 34,
+  borderRadius: 17,
+  backgroundColor: '#FFFFFF',
+  alignItems: 'center',
+  justifyContent: 'center',
+  elevation: 3,
+},
 
   productUnit: {
     marginTop: 10,

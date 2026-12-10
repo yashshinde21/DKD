@@ -16,9 +16,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import colors from '../theme/colors';
 import API from '../data/api';
 import {useCart} from '../context/CartContext';
+import {useWishlist} from '../context/WishlistContext';
 
 const OTPScreen = ({navigation, route}) => {
   const {refreshCart} = useCart();
+  const {refreshWishlist} = useWishlist();
   const email = (route?.params?.email || '').trim().toLowerCase();
   const mode = route?.params?.mode || 'Retail';
 
@@ -103,8 +105,10 @@ const handleVerify = async () => {
       user.profile?.mode || mode,
     );
 
-    // Load this customer's saved cart
+    // Load this customer's saved cart and wishlist
     await refreshCart();
+    await refreshWishlist();
+
 
     console.log('DKD SESSION SAVED SUCCESSFULLY');
     // Existing customer: go directly to Home

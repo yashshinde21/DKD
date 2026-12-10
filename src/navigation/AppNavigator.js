@@ -23,8 +23,10 @@ import SearchScreen from '../screens/SearchScreen';
 import CartScreen from '../screens/CartScreen';
 import CheckoutScreen from '../screens/CheckoutScreen';
 import OrdersScreen from '../screens/OrdersScreen';
+import WishlistScreen from '../screens/WishlistScreen';
 
 import {useCart} from '../context/CartContext';
+import {useWishlist} from '../context/WishlistContext';
 import API from '../data/api';
 import colors from '../theme/colors';
 
@@ -48,10 +50,12 @@ const ComingSoonScreen = ({route}) => (
 const MainTabs = ({route}) => {
   // Cart count comes from the shared cart (provided in App.js).
   const {cartCount} = useCart();
+  const {wishlistCount} = useWishlist();
 
   const icons = {
     HomeTab: 'home-variant',
     OrderAgain: 'history',
+    Wishlist: 'heart-outline',
     Cart: 'shopping-outline',
     Profile: 'account-circle-outline',
   };
@@ -102,6 +106,20 @@ const MainTabs = ({route}) => {
           component={OrdersScreen}
           options={{tabBarLabel: 'My Orders'}}
         />
+        <Tab.Screen
+          name="Wishlist"
+          component={WishlistScreen}
+          options={{
+            tabBarLabel: 'Wishlist',
+            tabBarBadge: wishlistCount > 0 ? wishlistCount : undefined,
+            tabBarBadgeStyle: {
+              backgroundColor: '#E53935',
+              color: '#FFFFFF',
+              fontSize: 10,
+              fontWeight: '800',
+            },
+          }}
+        />
 
         <Tab.Screen
           name="Cart"
@@ -134,7 +152,9 @@ const AppNavigator = () => {
   const [initialRoute, setInitialRoute] = useState(null);
   const [initialParams, setInitialParams] = useState({});
 
-  const {refreshCart, clearLocalCart} = useCart();
+  const {refreshCart} = useCart();
+  const {refreshWishlist} = useWishlist();
+
   useEffect(() => {
     const checkLogin = async () => {
       try {
@@ -178,8 +198,9 @@ const AppNavigator = () => {
             profile.mode || 'Retail',
           );
 
-          // Load the saved cart for the logged-in customer
+          // Load the saved cart and wishlist for the logged-in customer
           await refreshCart();
+          await refreshWishlist();
 
           setInitialParams({
             name: profile.name,

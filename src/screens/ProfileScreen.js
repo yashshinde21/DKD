@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 
 import {useCart} from '../context/CartContext';
+import {useWishlist} from '../context/WishlistContext';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useIsFocused} from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -86,6 +87,8 @@ const InfoRow = ({icon, label, value, last, valueStyle}) => (
 
 const ProfileScreen = ({navigation}) => {
   const {clearLocalCart} = useCart();
+  const {clearLocalWishlist} = useWishlist();
+
 
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -242,11 +245,12 @@ const ProfileScreen = ({navigation}) => {
 
       console.log('LOGOUT: Session cleared successfully');
 
-      // Clear cart from app memory only.
-      // The customer's Firestore cart remains saved.
+      // Clear cart and wishlist from app memory only.
+      // The customer's Firestore data remains saved.
       clearLocalCart();
+      clearLocalWishlist();
 
-      console.log('LOGOUT: Local cart cleared successfully');
+      console.log('LOGOUT: Local cart and wishlist cleared successfully');
 
       // Return to Login
       const rootNavigation =

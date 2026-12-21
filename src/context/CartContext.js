@@ -71,40 +71,49 @@ export const CartProvider = ({children}) => {
   }, []);
 
   // Add one fruit to the customer's cart.
+  // The screen updates instantly; the server call runs in the background
+  // and the change is rolled back only if it fails.
   const addToCart = useCallback(async id => {
+    const token = await AsyncStorage.getItem('dkd_token');
+
+    if (!token) {
+      setError('Please login to add fruits to your cart.');
+      return false;
+    }
+
+    setCart(previous => ({
+      ...previous,
+      [id]: (previous[id] || 0) + 1,
+    }));
+    setError(null);
+
     try {
-      const token = await AsyncStorage.getItem('dkd_token');
-
-      if (!token) {
-        setError('Please login to add fruits to your cart.');
-        return false;
-      }
-
       await API.post(
         '/cart/add',
-        {
-          productId: String(id),
-          quantity: 1,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
+        {productId: String(id), quantity: 1},
+        {headers: {Authorization: `Bearer ${token}`}},
       );
 
-      setCart(previous => ({
-        ...previous,
-        [id]: (previous[id] || 0) + 1,
-      }));
-
-      setError(null);
       return true;
     } catch (err) {
       console.error(
         'ADD TO CART ERROR:',
         err.response?.data || err.message,
       );
+
+      // Roll back the optimistic change.
+      setCart(previous => {
+        const next = {...previous};
+        const qty = (next[id] || 1) - 1;
+
+        if (qty <= 0) {
+          delete next[id];
+        } else {
+          next[id] = qty;
+        }
+
+        return next;
+      });
 
       setError(
         err.response?.data?.message || 'Unable to add fruit to cart.',
@@ -114,25 +123,26 @@ export const CartProvider = ({children}) => {
     }
   }, []);
 
-  // Remove an entire fruit from the cart.
+  // Remove an entire fruit from the cart (optimistic).
   const deleteFromCart = useCallback(async id => {
+    const token = await AsyncStorage.getItem('dkd_token');
+
+    if (!token) {
+      return false;
+    }
+
+    let removedQty = 0;
+
+    setCart(previous => {
+      removedQty = previous[id] || 0;
+      const next = {...previous};
+      delete next[id];
+      return next;
+    });
+
     try {
-      const token = await AsyncStorage.getItem('dkd_token');
-
-      if (!token) {
-        return false;
-      }
-
       await API.delete(`/cart/${encodeURIComponent(String(id))}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      setCart(previous => {
-        const next = {...previous};
-        delete next[id];
-        return next;
+        headers: {Authorization: `Bearer ${token}`},
       });
 
       return true;
@@ -142,6 +152,10 @@ export const CartProvider = ({children}) => {
         err.response?.data || err.message,
       );
 
+      if (removedQty > 0) {
+        setCart(previous => ({...previous, [id]: removedQty}));
+      }
+
       setError(
         err.response?.data?.message || 'Unable to remove fruit.',
       );
@@ -150,37 +164,27 @@ export const CartProvider = ({children}) => {
     }
   }, []);
 
-  // Decrease the quantity of a fruit by one.
+  // Decrease the quantity of a fruit by one (optimistic).
   const removeFromCart = useCallback(async id => {
+    const token = await AsyncStorage.getItem('dkd_token');
+    const quantity = cart[id] || 0;
+
+    if (!token || quantity <= 0) {
+      return false;
+    }
+
+    if (quantity === 1) {
+      return deleteFromCart(id);
+    }
+
+    setCart(previous => ({...previous, [id]: quantity - 1}));
+
     try {
-      const token = await AsyncStorage.getItem('dkd_token');
-      const quantity = cart[id] || 0;
-
-      if (!token || quantity <= 0) {
-        return false;
-      }
-
-      if (quantity === 1) {
-        return await deleteFromCart(id);
-      }
-
       await API.patch(
         '/cart/update',
-        {
-          productId: String(id),
-          quantity: quantity - 1,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
+        {productId: String(id), quantity: quantity - 1},
+        {headers: {Authorization: `Bearer ${token}`}},
       );
-
-      setCart(previous => ({
-        ...previous,
-        [id]: quantity - 1,
-      }));
 
       return true;
     } catch (err) {
@@ -188,6 +192,8 @@ export const CartProvider = ({children}) => {
         'UPDATE CART ERROR:',
         err.response?.data || err.message,
       );
+
+      setCart(previous => ({...previous, [id]: quantity}));
 
       setError(
         err.response?.data?.message || 'Unable to update cart quantity.',

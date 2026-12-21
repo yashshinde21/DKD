@@ -2,13 +2,15 @@ import React, {useEffect, useState} from 'react';
 import {
   ActivityIndicator,
   View,
-  Text,
   StyleSheet,
 } from 'react-native';
 import ProductDetailsScreen from '../screens/ProductDetailsScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {NavigationContainer} from '@react-navigation/native';
+import {
+  NavigationContainer,
+  createNavigationContainerRef,
+} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
@@ -31,20 +33,9 @@ import API from '../data/api';
 import colors from '../theme/colors';
 
 const Stack = createNativeStackNavigator();
+const navigationRef = createNavigationContainerRef();
 const Tab = createBottomTabNavigator();
 
-// Temporary screens until we build their actual features.
-const ComingSoonScreen = ({route}) => (
-  <View style={styles.placeholderContainer}>
-    <Text style={styles.placeholderTitle}>
-      {route.name === 'OrderAgain' ? 'Order Again' : route.name}
-    </Text>
-
-    <Text style={styles.placeholderText}>
-      This section is coming soon.
-    </Text>
-  </View>
-);
 
 // Main bottom navigation.
 const MainTabs = ({route}) => {
@@ -153,54 +144,110 @@ const AppNavigator = () => {
   const [initialParams, setInitialParams] = useState({});
 
   const {refreshCart} = useCart();
-  const {refreshWishlist} = useWishlist();
 
   useEffect(() => {
+    const goTo = (name, params) => {
+      if (navigationRef.isReady()) {
+        navigationRef.reset({index: 0, routes: [{name, params}]});
+      }
+    };
+
+    // Runs in the background AFTER the app is already on screen.
+    const validateSession = async token => {
+      try {
+        const authHeader = {headers: {Authorization: `Bearer ${token}`}};
+
+        // Profile + cart load in parallel. (The wishlist provider already
+        // loads the wishlist by itself, so it is not fetched twice.)
+        const [meResponse] = await Promise.all([
+          API.get('/auth/customer/me', authHeader),
+          refreshCart(),
+        ]);
+
+        const profile = meResponse.data?.user;
+
+        if (meResponse.data?.success && profile) {
+          await AsyncStorage.multiSet([
+            [
+              'dkd_user',
+              JSON.stringify({
+                email: profile.email,
+                isProfileComplete: true,
+                profile,
+              }),
+            ],
+            ['dkd_mode', profile.mode || 'Retail'],
+          ]);
+        }
+      } catch (error) {
+        const status = error.response?.status;
+
+        if (status === 401 || status === 403) {
+          await AsyncStorage.multiRemove(['dkd_token', 'dkd_user', 'dkd_mode']);
+          goTo('Login');
+        } else if (status === 404) {
+          const savedUserString = await AsyncStorage.getItem('dkd_user');
+          const savedUser = savedUserString
+            ? JSON.parse(savedUserString)
+            : null;
+
+          goTo('Register', {
+            email: savedUser?.email || '',
+            mode: savedUser?.profile?.mode || 'Retail',
+            token,
+            user: savedUser,
+          });
+        }
+        // Network / server errors: keep using the cached profile silently.
+      }
+    };
+
     const checkLogin = async () => {
       try {
-        const token = await AsyncStorage.getItem('dkd_token');
+        // One storage read for everything.
+        const stored = await AsyncStorage.multiGet(['dkd_token', 'dkd_user']);
+        const token = stored[0][1];
+        const savedUser = stored[1][1] ? JSON.parse(stored[1][1]) : null;
 
-        const savedUserString = await AsyncStorage.getItem('dkd_user');
-
-        const savedUser = savedUserString
-          ? JSON.parse(savedUserString)
-          : null;
-
-        // No token: open Login.
         if (!token) {
           setInitialRoute('Login');
           return;
         }
 
-        // Validate token and get latest profile.
+        if (savedUser?.profile) {
+          // Open the app immediately from the saved profile,
+          // then verify the session in the background.
+          setInitialParams({
+            name: savedUser.profile.name,
+            email: savedUser.email,
+            mode: savedUser.profile.mode || 'Retail',
+            profile: savedUser.profile,
+          });
+          setInitialRoute('Home');
+          validateSession(token);
+          return;
+        }
+
+        // First launch after login without a cached profile:
+        // we have to ask the server before choosing a screen.
         const response = await API.get('/auth/customer/me', {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
+          headers: {Authorization: `Bearer ${token}`},
         });
 
-        if (response.data?.success && response.data?.user) {
-          const profile = response.data.user;
+        const profile = response.data?.user;
 
-          const user = {
-            email: profile.email,
-            isProfileComplete: true,
-            profile,
-          };
-
-          await AsyncStorage.setItem(
-            'dkd_user',
-            JSON.stringify(user),
-          );
-
-          await AsyncStorage.setItem(
-            'dkd_mode',
-            profile.mode || 'Retail',
-          );
-
-          // Load the saved cart and wishlist for the logged-in customer
-          await refreshCart();
-          await refreshWishlist();
+        if (response.data?.success && profile) {
+          await AsyncStorage.multiSet([
+            [
+              'dkd_user',
+              JSON.stringify({
+                email: profile.email,
+                isProfileComplete: true,
+                profile,
+              }),
+            ],
+            ['dkd_mode', profile.mode || 'Retail'],
+          ]);
 
           setInitialParams({
             name: profile.name,
@@ -208,77 +255,31 @@ const AppNavigator = () => {
             mode: profile.mode || 'Retail',
             profile,
           });
-
           setInitialRoute('Home');
+          refreshCart();
         } else {
           setInitialRoute('Login');
         }
       } catch (error) {
         const status = error.response?.status;
 
-        console.log(
-          'AUTO LOGIN ERROR:',
-          error.response?.data || error.message,
-        );
-
-
-          // Invalid or expired token.
-          if (status === 401 || status === 403) {
-            const keysToRemove = [
-              'dkd_token',
-              'dkd_user',
-              'dkd_mode',
-            ];
-
-            for (const key of keysToRemove) {
-              await AsyncStorage.removeItem(key);
-            }
-
-            setInitialRoute('Login');
-            return;
-          }
-
-
-        // Profile not found.
         if (status === 404) {
           const token = await AsyncStorage.getItem('dkd_token');
-          const savedUserString = await AsyncStorage.getItem('dkd_user');
-          const savedUser = savedUserString
-            ? JSON.parse(savedUserString)
-            : null;
-
-          setInitialParams({
-            email: savedUser?.email || '',
-            mode: savedUser?.profile?.mode || 'Retail',
-            token,
-            user: savedUser,
-          });
-
+          setInitialParams({email: '', mode: 'Retail', token});
           setInitialRoute('Register');
           return;
         }
 
-        // Network/server issue: use cached profile.
-        const cachedString = await AsyncStorage.getItem('dkd_user');
-        const cachedUser = cachedString ? JSON.parse(cachedString) : null;
-
-        if (cachedUser?.profile) {
-          setInitialParams({
-            name: cachedUser.profile.name,
-            email: cachedUser.email,
-            mode: cachedUser.profile.mode || 'Retail',
-            profile: cachedUser.profile,
-          });
-
-          setInitialRoute('Home');
-        } else {
-          setInitialRoute('Login');
+        if (status === 401 || status === 403) {
+          await AsyncStorage.multiRemove(['dkd_token', 'dkd_user', 'dkd_mode']);
         }
+
+        setInitialRoute('Login');
       }
     };
 
     checkLogin();
-  }, []);
+ }, [refreshCart]);
 
   if (!initialRoute) {
     return (
@@ -293,7 +294,7 @@ const AppNavigator = () => {
 
   return (
     <SafeAreaProvider>
-      <NavigationContainer>
+      <NavigationContainer ref={navigationRef}>
         <Stack.Navigator
           initialRouteName={initialRoute}
           screenOptions={{

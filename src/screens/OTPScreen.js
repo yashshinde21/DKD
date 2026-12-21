@@ -106,8 +106,9 @@ const handleVerify = async () => {
     );
 
     // Load this customer's saved cart and wishlist
-    await refreshCart();
-    await refreshWishlist();
+    // Load in the background so Home opens straight away.
+    refreshCart();
+    refreshWishlist();
 
 
     console.log('DKD SESSION SAVED SUCCESSFULLY');

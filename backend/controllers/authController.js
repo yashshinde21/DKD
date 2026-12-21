@@ -44,14 +44,21 @@ export const sendOTP = async (req, res) => {
 
     const otp = generateOTP();
 
-    await sendOTPEmail(email, otp);
-
+    // Reserve the slot first so a double tap cannot send two emails
+    // (the second OTP would overwrite the first one).
     otpStore.set(email, {
       hash: hashOTP(otp),
       expiresAt: now + OTP_EXPIRY,
       createdAt: now,
       attempts: 0,
     });
+
+    try {
+      await sendOTPEmail(email, otp);
+    } catch (emailError) {
+      otpStore.delete(email);
+      throw emailError;
+    }
 
     return res.status(200).json({
       success: true,

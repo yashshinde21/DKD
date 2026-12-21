@@ -1,22 +1,27 @@
-
-import React, {useMemo} from 'react';
+import React, {useMemo, useState} from 'react';
 import {
   View,
   Text,
   Image,
-  ScrollView,
   TouchableOpacity,
+  FlatList,
   StyleSheet,
+  StatusBar,
+  Modal,
+  Pressable,
   ActivityIndicator,
   Alert,
 } from 'react-native';
 
-import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import {useIsFocused} from '@react-navigation/native';
 import {SafeAreaView} from 'react-native-safe-area-context';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 
 import {useCart} from '../context/CartContext';
 import {useWishlist} from '../context/WishlistContext';
 import colors from '../theme/colors';
+
+const money = value => `₹${Number(value || 0).toFixed(2)}`;
 
 const WishlistScreen = ({navigation}) => {
   const {products, loading: productsLoading, addToCart} = useCart();
@@ -27,19 +32,33 @@ const WishlistScreen = ({navigation}) => {
     removeFromWishlist,
   } = useWishlist();
 
-  // Get complete fruit details using saved product IDs.
+  const focused = useIsFocused();
+
+  const [removeTarget, setRemoveTarget] = useState(null);
+
   const wishlistProducts = useMemo(
     () =>
       wishlist
-        .map(id => products.find(product => String(product.id) === String(id)))
+        .map(id =>
+          products.find(product => String(product.id) === String(id)),
+        )
         .filter(Boolean),
     [wishlist, products],
   );
 
-  const handleRemove = async product => {
+  const isLoading = productsLoading || wishlistLoading;
+
+  const handleRemove = async () => {
+    if (!removeTarget) {
+      return;
+    }
+
     try {
-      await removeFromWishlist(product.id);
+      await removeFromWishlist(removeTarget.id);
+      setRemoveTarget(null);
     } catch (error) {
+      setRemoveTarget(null);
+
       Alert.alert(
         'Unable to remove',
         error.response?.data?.message || error.message,
@@ -53,191 +72,225 @@ const WishlistScreen = ({navigation}) => {
       return;
     }
 
-    const success = await addToCart(product.id);
+    try {
+      const success = await addToCart(product.id);
 
-    if (success) {
-      Alert.alert('Added to Cart', `${product.name} added to your cart.`);
-    } else {
-      Alert.alert('Unable to add', 'Please try again.');
+      if (success) {
+        Alert.alert(
+          'Added to Cart',
+          `${product.name} added to your cart.`,
+        );
+      } else {
+        Alert.alert('Unable to add', 'Please try again.');
+      }
+    } catch (error) {
+      Alert.alert(
+        'Unable to add',
+        error.response?.data?.message || error.message,
+      );
     }
   };
 
-  const isLoading = productsLoading || wishlistLoading;
+  const renderItem = ({item}) => (
+    <View style={styles.card}>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onPress={() =>
+          navigation.navigate('ProductDetails', {product: item})
+        }>
+        {item.imageUrl ? (
+          <Image source={{uri: item.imageUrl}} style={styles.image} />
+        ) : (
+          <View style={[styles.image, styles.center]}>
+            <Icon name="fruit-cherries" size={36} color={colors.primary} />
+          </View>
+        )}
+      </TouchableOpacity>
 
-  return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      {/* HEADER */}
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.title}>My Wishlist</Text>
-          <Text style={styles.subtitle}>
-            Your favourite fruits in one place
-          </Text>
-        </View>
-
-        <View style={styles.countBadge}>
-          <MaterialCommunityIcons
-            name="heart"
-            size={18}
-            color="#E53935"
-          />
-          <Text style={styles.countText}>{wishlist.length}</Text>
-        </View>
-      </View>
-
-      {isLoading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.stateText}>Loading your wishlist...</Text>
-        </View>
-      ) : wishlist.length === 0 ? (
-        <View style={styles.center}>
-          <MaterialCommunityIcons
-            name="heart-outline"
-            size={72}
-            color="#BDBDBD"
-          />
-
-          <Text style={styles.emptyTitle}>Your wishlist is empty</Text>
-
-          <Text style={styles.emptyText}>
-            Save your favourite fruits and find them here anytime.
+      <View style={styles.info}>
+        <View style={styles.row}>
+          <Text style={styles.name} numberOfLines={2}>
+            {item.name}
           </Text>
 
           <TouchableOpacity
-            style={styles.shopButton}
-            onPress={() => navigation.navigate('HomeTab')}>
-            <Text style={styles.shopButtonText}>Explore Fruits</Text>
+            hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}
+            accessibilityLabel={`Remove ${item.name} from wishlist`}
+            onPress={() => setRemoveTarget(item)}>
+            <Icon name="heart" size={22} color="#E53935" />
           </TouchableOpacity>
         </View>
-      ) : (
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.listContent}>
 
-          <Text style={styles.sectionTitle}>
-            Saved Fruits ({wishlistProducts.length})
-          </Text>
+        <Text style={styles.muted}>
+          {item.category || 'Fresh Fruits'}
+        </Text>
 
-          {wishlistProducts.map(product => (
-            <View key={product.id} style={styles.productCard}>
+        <View style={[styles.row, styles.cardBottom]}>
+          <View>
+            <Text style={styles.price}>{money(item.price)}</Text>
+
+            {Number(item.mrp) > Number(item.price) && (
+              <Text style={styles.mrp}>{money(item.mrp)}</Text>
+            )}
+          </View>
+
+          <TouchableOpacity
+            style={styles.addButton}
+            activeOpacity={0.85}
+            onPress={() => handleAddToCart(item)}>
+            <Icon name="cart-plus" size={17} color="#FFF" />
+            <Text style={styles.buttonText}>Add to Cart</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </View>
+  );
+
+  return (
+    <SafeAreaView
+      style={styles.screen}
+      edges={['top', 'left', 'right']}>
+
+      {focused && (
+        <StatusBar
+          backgroundColor={colors.primary}
+          barStyle="light-content"
+        />
+      )}
+
+      {/* HEADER */}
+      <View style={styles.header}>
+        <Text style={styles.heading}>My Wishlist</Text>
+
+        <Text style={styles.subtitle}>
+          {wishlist.length > 0
+            ? `${wishlist.length} ${
+                wishlist.length === 1 ? 'favourite fruit' : 'favourite fruits'
+              } saved`
+            : 'Your favourite fruits, all in one place'}
+        </Text>
+      </View>
+
+      {/* WHITE CONTENT SHEET */}
+      <View style={styles.sheet}>
+        {isLoading ? (
+          <View style={[styles.flex, styles.center]}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={styles.muted}>Loading your wishlist...</Text>
+          </View>
+        ) : wishlistProducts.length > 0 ? (
+          <FlatList
+            data={wishlistProducts}
+            keyExtractor={item => String(item.id)}
+            renderItem={renderItem}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.list}
+            ListHeaderComponent={
+              <Text style={styles.sectionTitle}>
+                Saved Fruits ({wishlistProducts.length})
+              </Text>
+            }
+          />
+        ) : (
+          <View style={[styles.flex, styles.center, styles.empty]}>
+            <Icon name="heart-outline" size={72} color={colors.primary} />
+
+            <Text style={styles.title}>Your wishlist is empty</Text>
+
+            <Text style={styles.muted}>
+              Save your favourite fruits and find them here anytime.
+            </Text>
+
+            <TouchableOpacity
+              style={styles.shopButton}
+              onPress={() => navigation.navigate('HomeTab')}>
+              <Text style={styles.buttonText}>Explore Fruits</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+
+      {/* REMOVE CONFIRMATION */}
+      <Modal
+        visible={!!removeTarget}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setRemoveTarget(null)}>
+
+        <View style={styles.overlay}>
+          <Pressable
+            style={styles.flex}
+            onPress={() => setRemoveTarget(null)}
+          />
+
+          <View style={styles.popup}>
+            <Icon name="heart-remove" size={64} color="#D32F2F" />
+
+            <Text style={styles.title}>Remove from wishlist?</Text>
+
+            <Text style={styles.muted}>
+              {removeTarget?.name} will be removed from your wishlist.
+            </Text>
+
+            <View style={styles.actions}>
               <TouchableOpacity
-                style={styles.imageContainer}
-                activeOpacity={0.85}
-                onPress={() =>
-                  navigation.navigate('ProductDetails', {product})
-                }>
-                {product.imageUrl ? (
-                  <Image
-                    source={{uri: product.imageUrl}}
-                    style={styles.productImage}
-                    resizeMode="cover"
-                  />
-                ) : (
-                  <Text style={styles.emoji}>
-                    {product.emoji || '🍎'}
-                  </Text>
-                )}
+                style={[styles.button, styles.secondary]}
+                onPress={() => setRemoveTarget(null)}>
+                <Text style={styles.body}>Keep item</Text>
               </TouchableOpacity>
 
-              <View style={styles.productInfo}>
-                <Text style={styles.productName} numberOfLines={1}>
-                  {product.name}
-                </Text>
-
-                <Text style={styles.category}>
-                  {product.category || 'Fresh Fruits'}
-                </Text>
-
-                <View style={styles.priceRow}>
-                  <Text style={styles.price}>
-                    ₹{Number(product.price || 0)}
-                  </Text>
-
-                  {Number(product.mrp) > Number(product.price) && (
-                    <Text style={styles.mrp}>
-                      ₹{Number(product.mrp)}
-                    </Text>
-                  )}
-                </View>
-
-                <TouchableOpacity
-                  style={styles.addButton}
-                  activeOpacity={0.85}
-                  onPress={() => handleAddToCart(product)}>
-                  <MaterialCommunityIcons
-                    name="cart-plus"
-                    size={16}
-                    color="#FFFFFF"
-                  />
-                  <Text style={styles.addButtonText}>Add to Cart</Text>
-                </TouchableOpacity>
-              </View>
-
               <TouchableOpacity
-                style={styles.removeButton}
-                onPress={() => handleRemove(product)}
-                activeOpacity={0.8}>
-                <MaterialCommunityIcons
-                  name="heart"
-                  size={23}
-                  color="#E53935"
-                />
+                style={[styles.button, styles.danger]}
+                onPress={handleRemove}>
+                <Text style={styles.buttonText}>Remove</Text>
               </TouchableOpacity>
             </View>
-          ))}
-
-        </ScrollView>
-      )}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
 
+const row = {
+  flexDirection: 'row',
+  alignItems: 'center',
+};
+
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.primary,
   },
 
   header: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 20,
-    paddingVertical: 20,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#EEEEEE',
+    paddingHorizontal: 18,
+    paddingTop: 14,
+    paddingBottom: 18,
   },
 
-  title: {
-    fontSize: 23,
-    fontWeight: '900',
-    color: '#222222',
+  heading: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: '#FFF',
   },
 
   subtitle: {
-    fontSize: 12,
-    color: '#777777',
-    marginTop: 4,
+    fontSize: 13,
+    color: '#FFFFFFCC',
+    marginTop: 3,
   },
 
-  countBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFF0F0',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
-    gap: 5,
+  sheet: {
+    flex: 1,
+    backgroundColor: colors.background,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    overflow: 'hidden',
   },
 
-  countText: {
-    color: '#E53935',
-    fontWeight: '800',
-  },
-
-  listContent: {
+  list: {
     padding: 16,
     paddingBottom: 30,
   },
@@ -245,138 +298,153 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#333333',
+    color: '#333',
     marginBottom: 14,
   },
 
-  productCard: {
+  card: {
     flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    backgroundColor: colors.white,
+    borderRadius: 18,
     padding: 12,
     marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#EEEEEE',
     elevation: 2,
   },
 
-  imageContainer: {
+  image: {
     width: 88,
     height: 88,
-    borderRadius: 12,
-    backgroundColor: '#F2F7F1',
-    justifyContent: 'center',
+    borderRadius: 14,
+    backgroundColor: '#EFF6ED',
+  },
+
+  center: {
     alignItems: 'center',
-    overflow: 'hidden',
+    justifyContent: 'center',
   },
 
-  productImage: {
-    width: '100%',
-    height: '100%',
-  },
-
-  emoji: {
-    fontSize: 38,
-  },
-
-  productInfo: {
+  info: {
     flex: 1,
     marginLeft: 12,
   },
 
-  productName: {
+  row: {
+    ...row,
+    justifyContent: 'space-between',
+  },
+
+  name: {
+    flex: 1,
     fontSize: 15,
     fontWeight: '800',
-    color: '#222222',
+    color: '#222',
+    marginRight: 8,
   },
 
-  category: {
-    fontSize: 11,
-    color: '#888888',
-    marginTop: 3,
-  },
-
-  priceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 7,
+  muted: {
+    fontSize: 12,
+    color: '#777',
+    marginTop: 5,
+    textAlign: 'center',
   },
 
   price: {
-    fontSize: 16,
-    fontWeight: '900',
-    color: colors.primary,
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#222',
   },
 
   mrp: {
-    fontSize: 12,
-    color: '#999999',
-    textDecorationLine: 'line-through',
-  },
-
-  addButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    backgroundColor: colors.primary,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 8,
-    marginTop: 9,
-    gap: 5,
-  },
-
-  addButtonText: {
-    color: '#FFFFFF',
     fontSize: 11,
-    fontWeight: '800',
+    color: '#999',
+    textDecorationLine: 'line-through',
+    marginTop: 2,
   },
 
-  removeButton: {
-    padding: 7,
-    alignSelf: 'flex-start',
-  },
-
-  center: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 30,
-  },
-
-  stateText: {
-    color: '#777777',
+  cardBottom: {
     marginTop: 12,
   },
 
-  emptyTitle: {
-    fontSize: 19,
-    fontWeight: '900',
-    color: '#333333',
-    marginTop: 16,
+  addButton: {
+    ...row,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 9,
+    gap: 5,
   },
 
-  emptyText: {
-    fontSize: 13,
-    color: '#888888',
+  buttonText: {
+    color: '#FFF',
+    fontWeight: '800',
+    fontSize: 12,
+  },
+
+  flex: {
+    flex: 1,
+  },
+
+  empty: {
+    paddingHorizontal: 30,
+    gap: 12,
+  },
+
+  title: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#222',
+    marginVertical: 6,
     textAlign: 'center',
-    lineHeight: 20,
-    marginTop: 8,
   },
 
   shopButton: {
     backgroundColor: colors.primary,
-    paddingHorizontal: 25,
-    paddingVertical: 12,
-    borderRadius: 10,
-    marginTop: 20,
+    paddingHorizontal: 26,
+    paddingVertical: 14,
+    borderRadius: 12,
+    marginTop: 10,
   },
 
-  shopButtonText: {
-    color: '#FFFFFF',
-    fontWeight: '800',
+  overlay: {
+    flex: 1,
+    backgroundColor: '#00000080',
+  },
+
+  popup: {
+    backgroundColor: '#FFF',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    padding: 22,
+    paddingBottom: 30,
+    alignItems: 'center',
+  },
+
+  actions: {
+    ...row,
+    gap: 10,
+    marginTop: 22,
+  },
+
+  button: {
+    flex: 1,
+    height: 50,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  body: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#333',
+  },
+
+  secondary: {
+    backgroundColor: '#F1F1F1',
+  },
+
+  danger: {
+    backgroundColor: '#D32F2F',
   },
 });
 

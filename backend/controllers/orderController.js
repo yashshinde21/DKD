@@ -1,151 +1,149 @@
 
 import {db} from '../config/firebaseAdmin.js';
+import Razorpay from 'razorpay';
+import crypto from 'crypto';
+import {Buffer} from 'node:buffer';
 
+// Initialize Razorpay using backend environment variables.
+const getRazorpay = () => {
+  const keyId = process.env.RAZORPAY_KEY_ID;
+  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+
+  if (!keyId || !keySecret) {
+    throw new Error('Razorpay API credentials are not configured.');
+  }
+  return new Razorpay({
+    key_id: keyId,
+    key_secret: keySecret,
+  });
+};
+
+// Validate cart and calculate prices using Firestore.
+const prepareOrder = async (customerEmail, items, shippingAddress) => {
+  if (!customerEmail) {
+    throw new Error('Customer authentication required.');
+  }
+
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new Error('Your cart is empty.');
+  }
+
+  if (
+    !shippingAddress ||
+    typeof shippingAddress.fullAddress !== 'string' ||
+    !shippingAddress.fullAddress.trim()
+  ) {
+    throw new Error('Please select a valid delivery address.');
+  }
+
+  const customerSnapshot = await db
+    .collection('customers')
+    .doc(customerEmail)
+    .get();
+
+  if (!customerSnapshot.exists) {
+    throw new Error('Customer profile not found.');
+  }
+
+  const customerData = customerSnapshot.data();
+  const profile = customerData.profile || customerData;
+
+  const orderItems = [];
+  let subtotal = 0;
+
+  for (const item of items) {
+    const productId = item.productId;
+    const quantity = Number(item.quantity);
+
+    if (
+      typeof productId !== 'string' ||
+      !productId.trim() ||
+      !Number.isSafeInteger(quantity) ||
+      quantity <= 0
+    ) {
+      throw new Error('Invalid product or quantity in your cart.');
+    }
+
+    const productSnapshot = await db
+      .collection('fruits')
+      .doc(productId)
+      .get();
+
+    if (!productSnapshot.exists) {
+      throw new Error('A product in your cart no longer exists.');
+    }
+
+    const product = productSnapshot.data();
+
+    if (product.available !== true) {
+      throw new Error(
+        `${product.name || 'A product'} is currently unavailable.`,
+      );
+    }
+
+    const price = Number(product.price);
+
+    if (!Number.isFinite(price) || price < 0) {
+      throw new Error('Invalid product price in the catalogue.');
+    }
+
+    const itemTotal = price * quantity;
+
+    orderItems.push({
+      productId,
+      name: product.name || 'Fruit',
+      price,
+      quantity,
+      unit: product.unit || '',
+      imageUrl: product.imageUrl || '',
+      itemTotal,
+    });
+
+    subtotal += itemTotal;
+  }
+
+  const deliveryCharge = 0;
+  const totalAmount = Number((subtotal + deliveryCharge).toFixed(2));
+
+  return {
+    customerEmail,
+    customerName: profile.name || customerData.name || '',
+    customerPhone: profile.phone || customerData.phone || '',
+    items: orderItems,
+    shippingAddress: {...shippingAddress},
+    subtotal,
+    deliveryCharge,
+    totalAmount,
+  };
+};
+
+// Existing COD order API.
 export const placeOrder = async (req, res) => {
   try {
     const customerEmail = req.user.email?.trim().toLowerCase();
-
     const {items, shippingAddress, paymentMethod} = req.body;
 
-    // Validate customer
-    if (!customerEmail) {
-      return res.status(401).json({
-        success: false,
-        message: 'Customer authentication required.',
-      });
-    }
-
-    // Validate cart
-    if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'Your cart is empty.',
-      });
-    }
-
-    // Validate delivery address
-    if (
-      !shippingAddress ||
-      typeof shippingAddress.fullAddress !== 'string' ||
-      !shippingAddress.fullAddress.trim()
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please select a valid delivery address.',
-      });
-    }
-
-    // Only COD is enabled for now
     if (paymentMethod !== 'COD') {
       return res.status(400).json({
         success: false,
-        message: 'Only Cash on Delivery is currently available.',
+        message: 'Invalid payment method.',
       });
     }
 
-    // Get customer details
-    const customerRef = db.collection('customers').doc(customerEmail);
-    const customerSnapshot = await customerRef.get();
-
-    if (!customerSnapshot.exists) {
-      return res.status(404).json({
-        success: false,
-        message: 'Customer profile not found.',
-      });
-    }
-
-    const customerData = customerSnapshot.data();
-    const profile = customerData.profile || customerData;
-
-    // Validate and fetch actual product prices from Firestore
-    const orderItems = [];
-    let subtotal = 0;
-
-    for (const item of items) {
-      const productId = item.productId;
-      const quantity = Number(item.quantity);
-
-      if (
-        typeof productId !== 'string' ||
-        !productId.trim() ||
-        !Number.isSafeInteger(quantity) ||
-        quantity <= 0
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid product or quantity in your cart.',
-        });
-      }
-
-      const productSnapshot = await db
-        .collection('fruits')
-        .doc(productId)
-        .get();
-
-      if (!productSnapshot.exists) {
-        return res.status(400).json({
-          success: false,
-          message: 'A product in your cart no longer exists.',
-          productId,
-        });
-      }
-
-      const product = productSnapshot.data();
-
-      if (product.available !== true) {
-        return res.status(400).json({
-          success: false,
-          message: `${product.name || 'A product'} is currently unavailable.`,
-        });
-      }
-
-      const price = Number(product.price);
-
-      if (!Number.isFinite(price) || price < 0) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid product price in the catalogue.',
-          productId,
-        });
-      }
-
-      const itemTotal = price * quantity;
-
-      orderItems.push({
-        productId,
-        name: product.name || 'Fruit',
-        price,
-        quantity,
-        unit: product.unit || '',
-        imageUrl: product.imageUrl || '',
-        itemTotal,
-      });
-
-      subtotal += itemTotal;
-    }
-
-    // Delivery charge is temporarily zero.
-    // We can add your delivery-charge rules later.
-    const deliveryCharge = 0;
-    const totalAmount = subtotal + deliveryCharge;
+    const details = await prepareOrder(
+      customerEmail,
+      items,
+      shippingAddress,
+    );
 
     const orderRef = db.collection('orders').doc();
 
     const orderData = {
+      ...details,
       orderId: orderRef.id,
-      customerEmail,
-      customerName: profile.name || customerData.name || '',
-      customerPhone: profile.phone || customerData.phone || '',
-      items: orderItems,
-      shippingAddress: {
-        ...shippingAddress,
-      },
       paymentMethod: 'COD',
       paymentStatus: 'pending',
       orderStatus: 'placed',
-      subtotal,
-      deliveryCharge,
-      totalAmount,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -161,13 +159,261 @@ export const placeOrder = async (req, res) => {
   } catch (error) {
     console.error('PLACE ORDER ERROR:', error);
 
-    return res.status(500).json({
+    const clientError = [
+      'Customer authentication required.',
+      'Your cart is empty.',
+      'Please select a valid delivery address.',
+      'Customer profile not found.',
+      'Invalid product or quantity in your cart.',
+      'A product in your cart no longer exists.',
+      'Invalid product price in the catalogue.',
+    ].includes(error.message) ||
+      error.message?.includes('currently unavailable.');
+
+    return res.status(clientError ? 400 : 500).json({
       success: false,
-      message: 'Unable to place your order. Please try again.',
+      message: clientError
+        ? error.message
+        : 'Unable to place your order. Please try again.',
     });
   }
 };
 
+// Create Razorpay payment order.
+export const createRazorpayOrder = async (req, res) => {
+  try {
+    const customerEmail = req.user.email?.trim().toLowerCase();
+    const {items, shippingAddress} = req.body;
+
+    const details = await prepareOrder(
+      customerEmail,
+      items,
+      shippingAddress,
+    );
+
+    const amountPaise = Math.round(details.totalAmount * 100);
+
+    if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid payment amount.',
+      });
+    }
+
+    const razorpay = getRazorpay();
+
+    const razorpayOrder = await razorpay.orders.create({
+      amount: amountPaise,
+      currency: 'INR',
+      receipt: `DKD${Date.now()}`,
+      notes: {
+        customerEmail,
+      },
+    });
+
+    // Save the trusted order details before payment begins.
+    await db.collection('payment_attempts').doc(razorpayOrder.id).set({
+      razorpayOrderId: razorpayOrder.id,
+      customerEmail,
+      amountPaise,
+      currency: 'INR',
+      details,
+      status: 'created',
+      createdAt: new Date(),
+    });
+
+    return res.status(200).json({
+      success: true,
+      keyId: process.env.RAZORPAY_KEY_ID,
+      razorpayOrderId: razorpayOrder.id,
+      amount: razorpayOrder.amount,
+      currency: razorpayOrder.currency,
+      customerName: details.customerName,
+      customerEmail,
+      customerPhone: details.customerPhone,
+    });
+  } catch (error) {
+    console.error('CREATE RAZORPAY ORDER ERROR:', error);
+
+    return res.status(400).json({
+      success: false,
+      message: error.message || 'Unable to start online payment.',
+    });
+  }
+};
+
+// Verify Razorpay payment and save the actual customer order.
+export const verifyRazorpayPayment = async (req, res) => {
+  try {
+    const customerEmail = req.user.email?.trim().toLowerCase();
+
+    const {
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature,
+    } = req.body;
+
+    if (
+      !customerEmail ||
+      !razorpay_order_id ||
+      !razorpay_payment_id ||
+      !razorpay_signature
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payment verification details are incomplete.',
+      });
+    }
+
+    const attemptRef = db
+      .collection('payment_attempts')
+      .doc(razorpay_order_id);
+
+    const attemptSnapshot = await attemptRef.get();
+
+    if (!attemptSnapshot.exists) {
+      return res.status(404).json({
+        success: false,
+        message: 'Payment order not found.',
+      });
+    }
+
+    const attempt = attemptSnapshot.data();
+
+    if (attempt.customerEmail !== customerEmail) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not authorized to verify this payment.',
+      });
+    }
+
+    // Idempotency: don't create another order for the same payment.
+    if (attempt.status === 'paid' && attempt.orderId) {
+      return res.status(200).json({
+        success: true,
+        message: 'Payment was already verified.',
+        orderId: attempt.orderId,
+      });
+    }
+
+    if (attempt.status !== 'created') {
+      return res.status(400).json({
+        success: false,
+        message: 'This payment attempt cannot be verified.',
+      });
+    }
+
+    const secret = process.env.RAZORPAY_KEY_SECRET;
+
+    if (!secret) {
+      throw new Error('Razorpay secret is not configured.');
+    }
+
+    // Verify signature using the server's stored Razorpay order ID.
+    const expectedSignature = crypto
+      .createHmac('sha256', secret)
+      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+      .digest('hex');
+
+    const expectedBuffer = Buffer.from(expectedSignature);
+    const receivedBuffer = Buffer.from(razorpay_signature);
+
+    if (
+      expectedBuffer.length !== receivedBuffer.length ||
+      !crypto.timingSafeEqual(expectedBuffer, receivedBuffer)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payment signature verification failed.',
+      });
+    }
+
+    // Confirm payment status and amount directly with Razorpay.
+    const razorpay = getRazorpay();
+    const payment = await razorpay.payments.fetch(razorpay_payment_id);
+
+    if (
+      payment.order_id !== razorpay_order_id ||
+      payment.amount !== attempt.amountPaise ||
+      payment.currency !== attempt.currency ||
+      payment.status !== 'captured'
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payment is not captured or payment details do not match.',
+      });
+    }
+
+    const orderRef = db.collection('orders').doc();
+
+    const orderData = {
+      ...attempt.details,
+      orderId: orderRef.id,
+      paymentMethod: 'RAZORPAY',
+      paymentStatus: 'paid',
+      orderStatus: 'placed',
+      razorpayOrderId: razorpay_order_id,
+      razorpayPaymentId: razorpay_payment_id,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    // Atomically create the order and mark the attempt as paid.
+    await db.runTransaction(async transaction => {
+      const latestAttempt = await transaction.get(attemptRef);
+
+      if (!latestAttempt.exists) {
+        throw new Error('Payment attempt not found.');
+      }
+
+      const latestData = latestAttempt.data();
+
+      if (latestData.status === 'paid' && latestData.orderId) {
+        return;
+      }
+
+      if (
+        latestData.status !== 'created' ||
+        latestData.customerEmail !== customerEmail
+      ) {
+        throw new Error('Payment attempt has already been processed.');
+      }
+
+      transaction.set(orderRef, orderData);
+
+      transaction.update(attemptRef, {
+        status: 'paid',
+        orderId: orderRef.id,
+        razorpayPaymentId: razorpay_payment_id,
+        updatedAt: new Date(),
+      });
+    });
+
+const finalAttempt = await attemptRef.get();
+const savedOrderId = finalAttempt.data().orderId;
+
+const savedOrderSnapshot = await db
+  .collection('orders')
+  .doc(savedOrderId)
+  .get();
+
+return res.status(200).json({
+  success: true,
+  message: 'Payment verified and order placed successfully.',
+  orderId: savedOrderId,
+  order: savedOrderSnapshot.data(),
+});
+  } catch (error) {
+    console.error('VERIFY RAZORPAY PAYMENT ERROR:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to verify payment. Please contact support if money was deducted.',
+    });
+  }
+};
+
+// Existing customer order history.
 export const getMyOrders = async (req, res) => {
   try {
     const customerEmail = req.user.email?.trim().toLowerCase();
@@ -218,7 +464,7 @@ export const getMyOrders = async (req, res) => {
   }
 };
 
-
+// Existing order cancellation.
 export const cancelOrder = async (req, res) => {
   try {
     const customerEmail = req.user.email?.trim().toLowerCase();
@@ -244,19 +490,13 @@ export const cancelOrder = async (req, res) => {
       const orderSnapshot = await transaction.get(orderRef);
 
       if (!orderSnapshot.exists) {
-        return {
-          status: 404,
-          message: 'Order not found.',
-        };
+        return {status: 404, message: 'Order not found.'};
       }
 
       const order = orderSnapshot.data();
 
       if (order.customerEmail !== customerEmail) {
-        return {
-          status: 404,
-          message: 'Order not found.',
-        };
+        return {status: 404, message: 'Order not found.'};
       }
 
       if (order.orderStatus !== 'placed') {
@@ -288,7 +528,6 @@ export const cancelOrder = async (req, res) => {
       success: true,
       message: result.message,
     });
-
   } catch (error) {
     console.error('CANCEL ORDER BACKEND ERROR:', error);
 
@@ -299,6 +538,7 @@ export const cancelOrder = async (req, res) => {
   }
 };
 
+// Admin: Fetch all customer orders
 export const getAllOrders = async (req, res) => {
   try {
     const snapshot = await db.collection('orders').get();

@@ -151,7 +151,7 @@ export const verifyEmailOTP = async (req, res) => {
     const token = jwt.sign(
       {email},
       process.env.JWT_SECRET,
-      {expiresIn: '7d'},
+      {expiresIn: '30d'},
     );
 
     return res.status(200).json({

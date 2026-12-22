@@ -1,6 +1,7 @@
 
 import {db} from '../config/firebaseAdmin.js';
 import {FieldValue} from 'firebase-admin/firestore';
+import jwt from 'jsonwebtoken';
 
 // SAVE CUSTOMER PROFILE
 export const saveCustomerProfile = async (req, res) => {
@@ -129,8 +130,15 @@ export const getMyProfile = async (req, res) => {
       });
     }
 
+    // Sliding session: every time the app opens, hand back a fresh
+    // 30-day token so active customers are never logged out.
+    const freshToken = jwt.sign({email}, process.env.JWT_SECRET, {
+      expiresIn: '30d',
+    });
+
     return res.status(200).json({
       success: true,
+      token: freshToken,
       user: customerSnapshot.data(),
     });
   } catch (error) {

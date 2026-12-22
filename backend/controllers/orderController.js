@@ -576,3 +576,57 @@ export const getAllOrders = async (req, res) => {
     });
   }
 };
+
+
+ // Admin: Update order status
+export const updateOrderStatus = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { orderStatus } = req.body;
+
+    const allowedStatuses = ["confirmed", "cancelled"];
+
+    if (!allowedStatuses.includes(orderStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid order status.",
+      });
+    }
+
+    const orderRef = db.collection("orders").doc(orderId);
+    const orderSnapshot = await orderRef.get();
+
+    if (!orderSnapshot.exists) {
+      return res.status(404).json({
+        success: false,
+        message: "Order not found.",
+      });
+    }
+
+    const order = orderSnapshot.data();
+
+    if (order.orderStatus !== "placed") {
+      return res.status(400).json({
+        success: false,
+        message: "Only placed orders can be updated.",
+      });
+    }
+
+    await orderRef.update({
+      orderStatus,
+      updatedAt: new Date(),
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: `Order ${orderStatus} successfully.`,
+    });
+  } catch (error) {
+    console.error("UPDATE ORDER STATUS ERROR:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update order status.",
+    });
+  }
+};

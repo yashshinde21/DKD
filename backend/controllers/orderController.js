@@ -579,12 +579,18 @@ export const getAllOrders = async (req, res) => {
 
 
  // Admin: Update order status
+
 export const updateOrderStatus = async (req, res) => {
   try {
     const { orderId } = req.params;
     const { orderStatus } = req.body;
 
-    const allowedStatuses = ["confirmed", "cancelled"];
+    const allowedStatuses = [
+      "confirmed",
+      "shipped",
+      "delivered",
+      "cancelled",
+    ];
 
     if (!allowedStatuses.includes(orderStatus)) {
       return res.status(400).json({
@@ -605,10 +611,18 @@ export const updateOrderStatus = async (req, res) => {
 
     const order = orderSnapshot.data();
 
-    if (order.orderStatus !== "placed") {
+    const validTransitions = {
+      placed: ["confirmed", "cancelled"],
+      confirmed: ["shipped"],
+      shipped: ["delivered"],
+      delivered: [],
+      cancelled: [],
+    };
+
+    if (!validTransitions[order.orderStatus]?.includes(orderStatus)) {
       return res.status(400).json({
         success: false,
-        message: "Only placed orders can be updated.",
+        message: `Cannot change order status from ${order.orderStatus} to ${orderStatus}.`,
       });
     }
 

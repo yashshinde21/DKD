@@ -6,6 +6,7 @@ import React, {
   useMemo,
   useCallback,
   useEffect,
+  useRef,
 } from 'react';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -19,6 +20,10 @@ export const CartProvider = ({children}) => {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+
+  // Always holds the latest cart so callbacks can stay stable.
+  const cartRef = useRef({});
+  cartRef.current = cart;
 
   // Load fruits from Firestore.
   const fetchProducts = useCallback(async () => {
@@ -167,7 +172,7 @@ export const CartProvider = ({children}) => {
   // Decrease the quantity of a fruit by one (optimistic).
   const removeFromCart = useCallback(async id => {
     const token = await AsyncStorage.getItem('dkd_token');
-    const quantity = cart[id] || 0;
+    const quantity = cartRef.current[id] || 0;
 
     if (!token || quantity <= 0) {
       return false;
@@ -201,7 +206,7 @@ export const CartProvider = ({children}) => {
 
       return false;
     }
-  }, [cart, deleteFromCart]);
+  }, [deleteFromCart]);
 
   // Clear the backend cart.
   const clearCart = useCallback(async () => {

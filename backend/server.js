@@ -9,6 +9,7 @@ import cartRoutes from './routes/cartRoutes.js';
 import wishlistRoutes from './routes/wishlistRoutes.js';
 import adminAuthRoutes from './routes/adminAuthRoutes.js';
 import adminOrderRoutes from './routes/adminOrderRoutes.js';
+import adminFruitRoutes from './routes/adminFruitRoutes.js';
 
 dotenv.config();
 
@@ -41,6 +42,7 @@ app.use('/api/cart', cartRoutes);
 app.use('/api/wishlist', wishlistRoutes);
 app.use('/api/admin/auth', adminAuthRoutes);
 app.use('/api/admin/orders', adminOrderRoutes);
+app.use('/api/admin/fruits', adminFruitRoutes);
 const PORT = process.env.PORT || 5050;
 
 app.listen(PORT, '0.0.0.0', () => {

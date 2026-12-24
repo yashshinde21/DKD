@@ -1,3 +1,4 @@
+
 import express from "express";
 
 import {
@@ -8,14 +9,18 @@ import {
   toggleFruitAvailability,
 } from "../controllers/fruitController.js";
 
-import { verifyAdmin } from "../middleware/adminAuthMiddleware.js";
+import { authenticateAdmin } from "../middleware/adminMiddleware.js";
 
 const router = express.Router();
 
-router.get("/", verifyAdmin, getFruits);
-router.post("/", verifyAdmin, addFruit);
-router.put("/:id", verifyAdmin, updateFruit);
-router.delete("/:id", verifyAdmin, deleteFruit);
-router.patch("/:id/availability", verifyAdmin, toggleFruitAvailability);
+router.get("/", authenticateAdmin, getFruits);
+
+router.post("/", authenticateAdmin, addFruit);
+
+router.put("/:id", authenticateAdmin, updateFruit);
+
+router.delete("/:id", authenticateAdmin, deleteFruit);
+
+router.patch("/:id/availability", authenticateAdmin, toggleFruitAvailability);
 
 export default router;

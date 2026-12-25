@@ -17,6 +17,7 @@ export const getFruits = async (req, res) => {
     });
   } catch (error) {
     console.error("Get Fruits Error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to fetch fruits",
@@ -70,6 +71,7 @@ export const addFruit = async (req, res) => {
     });
   } catch (error) {
     console.error("Add Fruit Error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to add fruit",
@@ -90,6 +92,7 @@ export const updateFruit = async (req, res) => {
     });
   } catch (error) {
     console.error("Update Fruit Error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to update fruit",
@@ -97,7 +100,7 @@ export const updateFruit = async (req, res) => {
   }
 };
 
-// DELETE fruit
+// DELETE single fruit
 export const deleteFruit = async (req, res) => {
   try {
     const { id } = req.params;
@@ -110,9 +113,50 @@ export const deleteFruit = async (req, res) => {
     });
   } catch (error) {
     console.error("Delete Fruit Error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to delete fruit",
+    });
+  }
+};
+
+// DELETE ALL FRUITS
+export const deleteAllFruits = async (req, res) => {
+  try {
+    const fruitsCollection = db.collection("fruits");
+
+    let deletedCount = 0;
+
+    while (true) {
+      const snapshot = await fruitsCollection.limit(400).get();
+
+      if (snapshot.empty) {
+        break;
+      }
+
+      const batch = db.batch();
+
+      snapshot.docs.forEach((doc) => {
+        batch.delete(doc.ref);
+      });
+
+      await batch.commit();
+
+      deletedCount += snapshot.size;
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "All fruits deleted successfully",
+      deletedCount,
+    });
+  } catch (error) {
+    console.error("Delete All Fruits Error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to delete all fruits",
     });
   }
 };
@@ -133,6 +177,7 @@ export const toggleFruitAvailability = async (req, res) => {
     });
   } catch (error) {
     console.error("Toggle Availability Error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to update availability",

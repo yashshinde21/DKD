@@ -7,6 +7,7 @@ import {
   updateFruit,
   deleteFruit,
   toggleFruitAvailability,
+  deleteAllFruits,
 } from "../controllers/fruitController.js";
 
 import { authenticateAdmin } from "../middleware/adminMiddleware.js";
@@ -19,6 +20,10 @@ router.post("/", authenticateAdmin, addFruit);
 
 router.put("/:id", authenticateAdmin, updateFruit);
 
+// Delete all fruits
+router.delete("/delete-all", authenticateAdmin, deleteAllFruits);
+
+// Delete single fruit
 router.delete("/:id", authenticateAdmin, deleteFruit);
 
 router.patch("/:id/availability", authenticateAdmin, toggleFruitAvailability);

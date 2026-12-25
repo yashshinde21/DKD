@@ -1,3 +1,4 @@
+
 import { db } from "../config/firebaseAdmin.js";
 
 // GET all fruits
@@ -26,8 +27,17 @@ export const getFruits = async (req, res) => {
 // ADD new fruit
 export const addFruit = async (req, res) => {
   try {
-    const { name, category, description, imageUrl, price, mrp, unit, available } =
-      req.body;
+    const {
+      name,
+      category,
+      description,
+      imageUrl,
+      price,
+      mrp,
+      unit,
+      available,
+      seasonal,
+    } = req.body;
 
     if (!name || !category || price == null || mrp == null || !unit) {
       return res.status(400).json({
@@ -45,6 +55,7 @@ export const addFruit = async (req, res) => {
       mrp: Number(mrp),
       unit,
       available: available ?? true,
+      seasonal: seasonal ?? false,
     };
 
     const docRef = await db.collection("fruits").add(fruitData);

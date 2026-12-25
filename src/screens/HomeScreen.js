@@ -93,37 +93,66 @@ const HomeScreen = ({navigation, route}) => {
   // category shows its products right under the category row.
   const showPromos = selectedCategory === 'All';
   const categories = useMemo(() => {
-  const availableCategories = [
-    ...new Set(products.map(item => item.category).filter(Boolean)),
-  ];
+    const availableProducts = products.filter(
+      item => item.available !== false,
+    );
 
-  
+    const availableCategories = [
+      ...new Set(
+        availableProducts
+          .map(item => item.category)
+          .filter(Boolean),
+      ),
+    ];
 
   return [
     {name: 'All', emoji: '🧺'},
+
+    ...(availableProducts.some(item => item.seasonal === true)
+      ? [{name: 'Seasonal Fruits', emoji: '🌞'}]
+      : []),
+
     ...availableCategories.map(name => {
       const existing = defaultCategories.find(
         category => category.name === name,
       );
-      return {name, emoji: existing?.emoji || '🍎'};
+
+      return {
+        name,
+        emoji: existing?.emoji || '🍎',
+      };
     }),
   ];
-}, [products]);
+  }, [products]);
 
 const deals = useMemo(
   () =>
     products
-      .filter(item => Number(item.mrp) > Number(item.price))
+      .filter(
+        item =>
+          item.available !== false &&
+          Number(item.mrp) > Number(item.price),
+      )
       .sort((a, b) => discountPercent(b) - discountPercent(a))
       .slice(0, 5),
   [products],
 );
 
-const filteredFruits = products.filter(
-  item =>
-    selectedCategory === 'All' || item.category === selectedCategory,
-);
+const filteredFruits = products.filter(item => {
+  if (item.available === false) {
+    return false;
+  }
 
+  if (selectedCategory === 'All') {
+    return true;
+  }
+
+  if (selectedCategory === 'Seasonal Fruits') {
+    return item.seasonal === true;
+  }
+
+  return item.category === selectedCategory;
+});
   // Load saved addresses, and refresh whenever this screen regains focus
   // (for example after the user edits addresses in Profile).
   useEffect(() => {
@@ -1049,18 +1078,18 @@ const styles = StyleSheet.create({
   },
   
   wishlistButton: {
-  position: 'absolute',
-  top: 8,
-  right: 8,
-  width: 34,
-  height: 34,
-  borderRadius: 17,
-  backgroundColor: '#FFFFFF',
-  alignItems: 'center',
-  justifyContent: 'center',
-  elevation: 3,
-},
-
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 3,
+    zIndex: 10,
+  },
   productUnit: {
     marginTop: 10,
     alignSelf: 'flex-start',

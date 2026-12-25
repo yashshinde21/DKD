@@ -9,7 +9,7 @@ import {
   StyleSheet,
   Alert,
 } from 'react-native';
-
+import {useWishlist} from '../context/WishlistContext';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import {useCart} from '../context/CartContext';
 import colors from '../theme/colors';
@@ -18,6 +18,28 @@ const ProductDetailsScreen = ({route, navigation}) => {
   const {product} = route.params;
 
   const {cart, addToCart} = useCart();
+  const {
+  isWishlisted,
+  addToWishlist,
+  removeFromWishlist,
+} = useWishlist();
+
+const wishlisted = isWishlisted(product.id);
+
+const handleWishlistToggle = async () => {
+  try {
+    if (wishlisted) {
+      await removeFromWishlist(product.id);
+    } else {
+      await addToWishlist(product.id);
+    }
+  } catch (error) {
+    Alert.alert(
+      'Wishlist',
+      error.message || 'Unable to update wishlist.',
+    );
+  }
+};
 
   const quantity = cart[product.id] || 0;
 
@@ -69,7 +91,7 @@ const ProductDetailsScreen = ({route, navigation}) => {
             <Image
               source={{uri: product.imageUrl}}
               style={styles.productImage}
-              resizeMode="contain"
+              resizeMode="cover"
             />
           ) : (
             <Text style={styles.emoji}>
@@ -84,6 +106,16 @@ const ProductDetailsScreen = ({route, navigation}) => {
               </Text>
             </View>
           )}
+          <TouchableOpacity
+            style={styles.wishlistButton}
+            activeOpacity={0.8}
+            onPress={handleWishlistToggle}>
+            <MaterialCommunityIcons
+              name={wishlisted ? 'heart' : 'heart-outline'}
+              size={25}
+              color={wishlisted ? '#E53935' : '#555555'}
+            />
+          </TouchableOpacity>
         </View>
 
         {/* PRODUCT INFORMATION */}
@@ -318,16 +350,29 @@ const styles = StyleSheet.create({
 
   imageContainer: {
     height: 280,
+    width: '100%',
     backgroundColor: colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
     position: 'relative',
+    overflow: 'hidden',
   },
 
   productImage: {
-    width: '85%',
-    height: '85%',
+    width: '100%',
+    height: '100%',
   },
+  wishlistButton: {
+  position: 'absolute',
+  top: 16,
+  right: 16,
+  width: 44,
+  height: 44,
+  borderRadius: 22,
+  backgroundColor: '#FFFFFF',
+  alignItems: 'center',
+  justifyContent: 'center',
+  elevation: 5,
+  zIndex: 10,
+},
 
   emoji: {
     fontSize: 120,
@@ -590,5 +635,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
 });
+
+
 
 export default ProductDetailsScreen;

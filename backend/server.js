@@ -13,6 +13,9 @@ import adminFruitRoutes from './routes/adminFruitRoutes.js';
 import adminCustomerRoutes from './routes/adminCustomerRoutes.js';
 import feedbackRoutes from './routes/feedbackRoutes.js';
 import adminFeedbackRoutes from './routes/adminFeedbackRoutes.js';
+import bulkEnquiryRoutes from './routes/bulkEnquiryRoutes.js';
+import adminBulkEnquiryRoutes from './routes/adminBulkEnquiryRoutes.js';
+
 dotenv.config();
 
 const app = express();
@@ -48,6 +51,9 @@ app.use('/api/admin/fruits', adminFruitRoutes);
 app.use('/api/admin/customers', adminCustomerRoutes);
 app.use('/api/feedback', feedbackRoutes);
 app.use('/api/admin/feedback', adminFeedbackRoutes);
+app.use('/api/bulk-enquiries', bulkEnquiryRoutes);
+app.use('/api/admin/bulk-enquiries', adminBulkEnquiryRoutes);
+
 const PORT = process.env.PORT || 5050;
 
 app.listen(PORT, '0.0.0.0', () => {

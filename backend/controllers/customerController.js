@@ -186,3 +186,45 @@ export const getAllCustomers = async (req, res) => {
     });
   }
 };
+
+// ADMIN: GET CUSTOMER DETAILS BY EMAIL
+export const getCustomerDetails = async (req, res) => {
+  try {
+    const { email } = req.params;
+
+    const customerRef = db.collection("customers").doc(email);
+    const customerDoc = await customerRef.get();
+
+    if (!customerDoc.exists) {
+      return res.status(404).json({
+        success: false,
+        message: "Customer not found",
+      });
+    }
+
+    const customer = customerDoc.data();
+
+    return res.status(200).json({
+      success: true,
+      customer: {
+        id: customerDoc.id,
+        name: customer.name || "",
+        email: customer.email || email,
+        phone: customer.phone || "",
+        mode: customer.mode || "Retail",
+        businessName: customer.businessName || "",
+        businessType: customer.businessType || "",
+        address: customer.address || {},
+        createdAt: customer.createdAt || null,
+        updatedAt: customer.updatedAt || null,
+      },
+    });
+  } catch (error) {
+    console.error("Admin customer details error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve customer details.",
+    });
+  }
+};

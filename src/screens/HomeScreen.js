@@ -38,7 +38,9 @@ const SLIDE_INTERVAL = SLIDE_WIDTH + SLIDE_GAP;
 /* ---------------- HOME SCREEN ---------------- */
 
 const HomeScreen = ({navigation, route}) => {
-  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedCategory, setSelectedCategory] = useState('All Fruits');
+  const [dropdownVisible, setDropdownVisible] = useState(false);
+  const [categoryPage, setCategoryPage] = useState(0);
   const [activeDeal, setActiveDeal] = useState(0);
   const [voiceVisible, setVoiceVisible] = useState(false);
 
@@ -89,42 +91,37 @@ const HomeScreen = ({navigation, route}) => {
   const deliveryAddress = selectedAddress ? selectedAddress.fullAddress : '';
   const addressTitle = selectedAddress ? selectedAddress.label : '';
 
-  // Deals + bulk banner are only shown on the "All" view, so a selected
-  // category shows its products right under the category row.
-  const showPromos = selectedCategory === 'All';
-  const categories = useMemo(() => {
-    const availableProducts = products.filter(
-      item => item.available !== false,
-    );
+// Deals and bulk enquiry show only on All Fruits
+const showPromos = selectedCategory === 'All Fruits';
 
-    const availableCategories = [
-      ...new Set(
-        availableProducts
-          .map(item => item.category)
-          .filter(Boolean),
-      ),
-    ];
+// Available fruit categories from Firestore
+const categories = useMemo(() => {
+  const availableProducts = products.filter(
+    item => item.available !== false,
+  );
 
   return [
-    {name: 'All', emoji: '🧺'},
+    ...new Set(
+      availableProducts
+        .map(item => item.category)
+        .filter(Boolean),
+    ),
+  ].sort();
+}, [products]);
 
-    ...(availableProducts.some(item => item.seasonal === true)
-      ? [{name: 'Seasonal Fruits', emoji: '🌞'}]
-      : []),
+// Category Pagination
+const categoriesPerPage = 8;
 
-    ...availableCategories.map(name => {
-      const existing = defaultCategories.find(
-        category => category.name === name,
-      );
+const totalCategoryPages = Math.ceil(
+  categories.length / categoriesPerPage,
+);
 
-      return {
-        name,
-        emoji: existing?.emoji || '🍎',
-      };
-    }),
-  ];
-  }, [products]);
+const paginatedCategories = categories.slice(
+  categoryPage * categoriesPerPage,
+  (categoryPage + 1) * categoriesPerPage,
+);
 
+// Deals
 const deals = useMemo(
   () =>
     products
@@ -138,17 +135,22 @@ const deals = useMemo(
   [products],
 );
 
+// Filter fruit products
 const filteredFruits = products.filter(item => {
   if (item.available === false) {
     return false;
   }
 
-  if (selectedCategory === 'All') {
+  if (selectedCategory === 'All Fruits') {
     return true;
   }
 
   if (selectedCategory === 'Seasonal Fruits') {
     return item.seasonal === true;
+  }
+
+  if (selectedCategory === 'Other Fruits') {
+    return item.seasonal !== true;
   }
 
   return item.category === selectedCategory;
@@ -398,49 +400,189 @@ const filteredFruits = products.filter(item => {
             </TouchableOpacity>
           </View>
 
-          {/* CATEGORIES */}
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Shop by Category</Text>
-            <Text style={styles.sectionHint}>Fresh today</Text>
+          {/* CATEGORY FILTERS */}
+          <View style={styles.categoryFilters}>
+
+            {/* All Fruits */}
+            <TouchableOpacity
+              style={[
+                styles.filterButton,
+                selectedCategory === 'All Fruits' && styles.filterButtonActive,
+              ]}
+              onPress={() => {
+                setSelectedCategory('All Fruits');
+                setDropdownVisible(false);
+              }}>
+              <Text
+                style={[
+                  styles.filterButtonText,
+                  selectedCategory === 'All Fruits' && styles.filterButtonTextActive,
+                ]}>
+                All Fruits
+              </Text>
+            </TouchableOpacity>
+
+            {/* Seasonal Fruits */}
+            <TouchableOpacity
+              style={[
+                styles.filterButton,
+                selectedCategory === 'Seasonal Fruits' && styles.filterButtonActive,
+              ]}
+              onPress={() => {
+                setSelectedCategory('Seasonal Fruits');
+                setDropdownVisible(false);
+              }}>
+              <Text
+                style={[
+                  styles.filterButtonText,
+                  selectedCategory === 'Seasonal Fruits' && styles.filterButtonTextActive,
+                ]}>
+                Seasonal
+              </Text>
+            </TouchableOpacity>
+
+            {/* Other Fruits */}
+            <TouchableOpacity
+              style={[
+                styles.filterButton,
+                selectedCategory === 'Other Fruits' && styles.filterButtonActive,
+              ]}
+              onPress={() => {
+                setSelectedCategory('Other Fruits');
+                setDropdownVisible(false);
+              }}>
+              <Text
+                style={[
+                  styles.filterButtonText,
+                  selectedCategory === 'Other Fruits' && styles.filterButtonTextActive,
+                ]}>
+                Other Fruits
+              </Text>
+            </TouchableOpacity>
+
+            {/* Category Dropdown */}
+            <TouchableOpacity
+              style={styles.filterButton}
+              onPress={() => setDropdownVisible(!dropdownVisible)}>
+              <Text style={styles.filterButtonText}>
+                Categories
+              </Text>
+
+              <MaterialCommunityIcons
+                name={dropdownVisible ? 'chevron-up' : 'chevron-down'}
+                size={18}
+                color="#333"
+              />
+            </TouchableOpacity>
+
           </View>
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.categoryList}>
-            {categories.map(category => {
-              const active = selectedCategory === category.name;
 
-              return (
-                <TouchableOpacity
-                  key={category.name}
-                  style={styles.categoryItem}
-                  onPress={() =>
-                    setSelectedCategory(
-                      active && category.name !== 'All' ? 'All' : category.name,
-                    )
-                  }
-                  activeOpacity={0.8}>
-                  <View
+          {/* CATEGORY GRID DROPDOWN */}
+          {dropdownVisible && (
+            <View style={styles.categoryDropdown}>
+              <View style={styles.categoryGrid}>
+                {paginatedCategories.map(category => (
+                  <TouchableOpacity
+                    key={category}
                     style={[
-                      styles.categoryCircle,
-                      active && styles.categoryCircleActive,
-                    ]}>
-                    <Text style={styles.categoryEmoji}>{category.emoji}</Text>
-                  </View>
-
-                  <Text
-                    style={[
-                      styles.categoryText,
-                      active && styles.categoryTextActive,
+                      styles.dropdownGridItem,
+                      selectedCategory === category &&
+                        styles.dropdownItemActive,
                     ]}
-                    numberOfLines={1}>
-                    {category.name}
+                    onPress={() => {
+                      setSelectedCategory(category);
+                      setDropdownVisible(false);
+                      setCategoryPage(0);
+                    }}>
+                    <Text
+                      style={[
+                        styles.dropdownItemText,
+                        selectedCategory === category &&
+                          styles.dropdownGridItemTextActive,
+                      ]}
+                      numberOfLines={1}>
+                      {category}
+                    </Text>
+
+                    {selectedCategory === category && (
+                      <MaterialCommunityIcons
+                        name="check"
+                        size={16}
+                        color="#2E7D32"
+                      />
+                    )}
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {/* PAGINATION */}
+              {totalCategoryPages > 1 && (
+                <View style={styles.categoryPagination}>
+                  <TouchableOpacity
+                    style={[
+                      styles.pageButton,
+                      categoryPage === 0 && styles.pageButtonDisabled,
+                    ]}
+                    disabled={categoryPage === 0}
+                    onPress={() =>
+                      setCategoryPage(prev => Math.max(prev - 1, 0))
+                    }>
+                    <MaterialCommunityIcons
+                      name="chevron-left"
+                      size={20}
+                      color={categoryPage === 0 ? '#AAAAAA' : '#2E7D32'}
+                    />
+                    <Text
+                      style={[
+                        styles.pageButtonText,
+                        categoryPage === 0 && styles.pageButtonTextDisabled,
+                      ]}>
+                      Previous
+                    </Text>
+                  </TouchableOpacity>
+
+                  <Text style={styles.pageIndicator}>
+                    {categoryPage + 1} / {totalCategoryPages}
                   </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.pageButton,
+                      categoryPage === totalCategoryPages - 1 &&
+                        styles.pageButtonDisabled,
+                    ]}
+                    disabled={categoryPage === totalCategoryPages - 1}
+                    onPress={() =>
+                      setCategoryPage(prev =>
+                        Math.min(prev + 1, totalCategoryPages - 1),
+                      )
+                    }>
+                    <Text
+                      style={[
+                        styles.pageButtonText,
+                        categoryPage === totalCategoryPages - 1 &&
+                          styles.pageButtonTextDisabled,
+                      ]}>
+                      Next
+                    </Text>
+                    <MaterialCommunityIcons
+                      name="chevron-right"
+                      size={20}
+                      color={
+                        categoryPage === totalCategoryPages - 1
+                          ? '#AAAAAA'
+                          : '#2E7D32'
+                      }
+                    />
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          )}
+
+
+
 
           {/* DEALS + BULK ENQUIRY: only on the "All" view */}
           {showPromos && (
@@ -663,6 +805,7 @@ const filteredFruits = products.filter(item => {
 
 /* ---------------- STYLES ---------------- */
 
+
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
@@ -806,7 +949,7 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
 
-  /* CATEGORIES */
+  /* OLD CATEGORIES */
   categoryList: {
     paddingHorizontal: 20,
   },
@@ -847,6 +990,132 @@ const styles = StyleSheet.create({
   categoryTextActive: {
     color: colors.primary,
     fontWeight: '800',
+  },
+
+  /* CATEGORY FILTER BUTTONS */
+  categoryFilters: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginHorizontal: 16,
+    marginVertical: 12,
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+
+  filterButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 20,
+    backgroundColor: '#F2F2F2',
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+  },
+
+  filterButtonActive: {
+    backgroundColor: '#2E7D32',
+    borderColor: '#2E7D32',
+  },
+
+  filterButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#333333',
+  },
+
+  filterButtonTextActive: {
+    color: '#FFFFFF',
+  },
+
+  /* CATEGORY DROPDOWN */
+  categoryDropdown: {
+    marginHorizontal: 16,
+    marginBottom: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+    overflow: 'hidden',
+    elevation: 3,
+  },
+
+  /* TWO-COLUMN CATEGORY GRID */
+  categoryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    padding: 6,
+  },
+
+  dropdownGridItem: {
+    width: '50%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 13,
+    borderRadius: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F0F0F0',
+  },
+
+  dropdownItemActive: {
+    backgroundColor: '#E8F5E9',
+  },
+
+  dropdownItemText: {
+    fontSize: 14,
+    color: '#333333',
+    fontWeight: '500',
+  },
+
+  dropdownGridItemTextActive: {
+    color: '#2E7D32',
+    fontWeight: '700',
+  },
+
+  /* CATEGORY PAGINATION */
+  categoryPagination: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#EAEAEA',
+    backgroundColor: '#FAFAFA',
+  },
+
+  pageButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: '#E8F5E9',
+  },
+
+  pageButtonDisabled: {
+    backgroundColor: '#F2F2F2',
+  },
+
+  pageButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#2E7D32',
+  },
+
+  pageButtonTextDisabled: {
+    color: '#AAAAAA',
+  },
+
+  pageIndicator: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#666666',
   },
 
   /* DEALS */
@@ -1076,7 +1345,7 @@ const styles = StyleSheet.create({
   fruitEmoji: {
     fontSize: 54,
   },
-  
+
   wishlistButton: {
     position: 'absolute',
     top: 8,
@@ -1090,6 +1359,7 @@ const styles = StyleSheet.create({
     elevation: 3,
     zIndex: 10,
   },
+
   productUnit: {
     marginTop: 10,
     alignSelf: 'flex-start',

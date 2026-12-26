@@ -150,3 +150,39 @@ export const getMyProfile = async (req, res) => {
     });
   }
 };
+
+
+ // ADMIN: GET ALL CUSTOMER PROFILES
+export const getAllCustomers = async (req, res) => {
+  try {
+    const snapshot = await db.collection('customers').get();
+
+    const customers = snapshot.docs.map((doc) => {
+      const data = doc.data();
+
+      return {
+        id: doc.id,
+        name: data.name || 'Unknown Customer',
+        email: data.email || doc.id,
+        phone: data.phone || '',
+        mode: data.mode || 'Retail',
+        businessName: data.businessName || '',
+        businessType: data.businessType || '',
+        createdAt: data.createdAt || null,
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      totalCustomers: customers.length,
+      customers,
+    });
+  } catch (error) {
+    console.error('Admin get customers error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to retrieve customers.',
+    });
+  }
+};

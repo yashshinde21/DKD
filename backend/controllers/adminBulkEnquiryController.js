@@ -2,7 +2,8 @@
 import { db } from '../config/firebaseAdmin.js';
 import { FieldValue } from 'firebase-admin/firestore';
 
-// ADMIN: GET ALL BULK ENQUIRIES
+
+ // ADMIN: GET ACTIVE BULK ENQUIRIES
 export const getAllBulkEnquiries = async (req, res) => {
   try {
     const snapshot = await db
@@ -10,7 +11,15 @@ export const getAllBulkEnquiries = async (req, res) => {
       .get();
 
     const enquiries = snapshot.docs
-      .map(doc => doc.data())
+      .map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+      }))
+      .filter(enquiry =>
+        !['confirmed', 'rejected', 'cancelled'].includes(
+          enquiry.status,
+        ),
+      )
       .sort((a, b) => {
         const dateA = a.createdAt?.toMillis?.() || 0;
         const dateB = b.createdAt?.toMillis?.() || 0;
@@ -31,6 +40,46 @@ export const getAllBulkEnquiries = async (req, res) => {
     });
   }
 };
+
+
+ // ADMIN: GET BULK ENQUIRY HISTORY
+export const getBulkEnquiryHistory = async (req, res) => {
+  try {
+    const snapshot = await db
+      .collection('bulkEnquiries')
+      .get();
+
+    const enquiries = snapshot.docs
+      .map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+      }))
+      .filter(enquiry =>
+        ['confirmed', 'rejected', 'cancelled'].includes(
+          enquiry.status,
+        ),
+      )
+      .sort((a, b) => {
+        const dateA = a.updatedAt?.toMillis?.() || 0;
+        const dateB = b.updatedAt?.toMillis?.() || 0;
+        return dateB - dateA;
+      });
+
+    return res.status(200).json({
+      success: true,
+      totalEnquiries: enquiries.length,
+      enquiries,
+    });
+  } catch (error) {
+    console.error('ADMIN GET BULK ENQUIRY HISTORY ERROR:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to retrieve bulk enquiry history.',
+    });
+  }
+};
+
 
 // ADMIN: UPDATE ENQUIRY STATUS
 export const updateBulkEnquiryStatus = async (req, res) => {

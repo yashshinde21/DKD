@@ -29,6 +29,8 @@ import {
   syncAddressStateWithServer,
 } from '../utils/addressHelpers';
 
+import API from '../data/api';
+
 const WHATSAPP_NUMBER = '919867167932';
 
 /* ---------------- REUSABLE COMPONENTS ---------------- */
@@ -40,7 +42,7 @@ const Section = ({title, children}) => (
   </View>
 );
 
-// Read-only information row (used for email)
+// Read-only information row
 const InfoRow = ({icon, label, value, last}) => (
   <View style={[styles.infoRow, !last && styles.rowDivider]}>
     <View style={styles.iconBox}>
@@ -174,6 +176,12 @@ const BulkEnquiryScreen = ({navigation}) => {
   const [addressLoading, setAddressLoading] = useState(true);
   const [sending, setSending] = useState(false);
 
+  // NEW: Customer enquiries and quotation states
+  const [myEnquiries, setMyEnquiries] = useState([]);
+  const [enquiriesLoading, setEnquiriesLoading] = useState(false);
+  const [acceptingId, setAcceptingId] = useState(null);
+
+  
   const [addressSheetVisible, setAddressSheetVisible] = useState(false);
 
   const [addresses, setAddresses] = useState([]);
@@ -273,12 +281,77 @@ const BulkEnquiryScreen = ({navigation}) => {
     }
   }, []);
 
+  /* ---------------- LOAD CUSTOMER ENQUIRIES ---------------- */
+
+  const loadMyEnquiries = useCallback(async () => {
+    try {
+      setEnquiriesLoading(true);
+
+      const token = await AsyncStorage.getItem('dkd_token');
+
+      if (!token) {
+        return;
+      }
+
+      const response = await API.get('/bulk-enquiries/my-enquiries', {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+const enquiries = (response.data.enquiries || []).filter(
+  enquiry => enquiry.status !== 'confirmed',
+);
+
+setMyEnquiries(enquiries);
+    } catch (error) {
+      console.log(
+        'MY BULK ENQUIRIES ERROR:',
+        error.response?.data || error.message,
+      );
+    } finally {
+      setEnquiriesLoading(false);
+    }
+  }, []);
+
+  /* ---------------- ACCEPT QUOTATION ---------------- */
+
+
+const handleAcceptQuotation = enquiryId => {
+  Alert.alert(
+    'Accept Quotation',
+    'Proceed to checkout to review your quotation and choose a payment method.',
+    [
+      {
+        text: 'Cancel',
+        style: 'cancel',
+      },
+      {
+        text: 'Continue',
+        onPress: () => {
+          navigation.navigate('Checkout', {
+            mode: 'bulk',
+            enquiryId: enquiryId,
+          });
+        },
+      },
+    ],
+  );
+};
+
+
   useEffect(() => {
     if (isFocused) {
       loadCustomerDetails();
       refreshAddresses();
+      loadMyEnquiries();
     }
-  }, [isFocused, loadCustomerDetails, refreshAddresses]);
+  }, [
+    isFocused,
+    loadCustomerDetails,
+    refreshAddresses,
+    loadMyEnquiries,
+  ]);
 
   /* ---------------- ADDRESS BOTTOM SHEET ---------------- */
 
@@ -291,17 +364,18 @@ const BulkEnquiryScreen = ({navigation}) => {
     setAddressSheetVisible(true);
   };
 
-  /* ---------------- WHATSAPP ENQUIRY ---------------- */
+  /* ---------------- SUBMIT BULK ENQUIRY ---------------- */
 
   const handleSubmit = async () => {
     const name = form.name.trim();
-    const email = form.email.trim();
+    const email = form.email.trim().toLowerCase();
     const phone = form.phone.replace(/\D/g, '');
     const customerType = form.customerType;
     const businessName = form.businessName.trim();
     const businessType = form.businessType.trim();
     const fruits = form.fruits.trim();
 
+    // CUSTOMER DETAILS VALIDATION
     if (!name || !phone || !email) {
       Alert.alert(
         'Incomplete Profile',
@@ -318,17 +392,19 @@ const BulkEnquiryScreen = ({navigation}) => {
       return;
     }
 
+    // BUSINESS VALIDATION
     if (
       customerType === 'Business' &&
       (!businessName || !businessType)
     ) {
       Alert.alert(
         'Business Details Required',
-        'Please enter your business name and select your business type.',
+        'Please enter your business name and business type.',
       );
       return;
     }
 
+    // ADDRESS VALIDATION
     if (!selectedAddress) {
       Alert.alert(
         'Delivery Address Required',
@@ -344,6 +420,7 @@ const BulkEnquiryScreen = ({navigation}) => {
       return;
     }
 
+    // FRUIT VALIDATION
     if (!fruits) {
       Alert.alert(
         'Missing Requirements',
@@ -352,6 +429,38 @@ const BulkEnquiryScreen = ({navigation}) => {
       return;
     }
 
+    // MINIMUM 10 KG PER FRUIT
+    const fruitLines = fruits
+      .split('\n')
+      .map(line => line.trim())
+      .filter(Boolean);
+
+    for (const line of fruitLines) {
+      const match = line.match(
+        /^(.+?)\s*[-:]\s*(\d+(?:\.\d+)?)\s*(kg|kgs|kilograms?)$/i,
+      );
+
+      if (!match) {
+        Alert.alert(
+          'Invalid Fruit Format',
+          'Enter each fruit on a separate line.\n\nExample:\nOrange - 50 kg\nApple - 100 kg',
+        );
+        return;
+      }
+
+      const fruitName = match[1].trim();
+      const quantity = Number(match[2]);
+
+      if (!fruitName || !Number.isFinite(quantity) || quantity < 10) {
+        Alert.alert(
+          'Minimum Bulk Quantity',
+          'Each fruit must have a minimum quantity of 10 kg.',
+        );
+        return;
+      }
+    }
+
+    // ADDRESS DETAILS
     const address =
       selectedAddress.fullAddress ||
       [
@@ -366,48 +475,75 @@ const BulkEnquiryScreen = ({navigation}) => {
 
     const pincode = selectedAddress.pincode || '';
 
-    const businessDetails =
-      customerType === 'Business'
-        ? `Business Name: ${businessName}
-Business Type: ${businessType}`
-        : '';
+    if (!address.trim()) {
+      Alert.alert(
+        'Invalid Address',
+        'Please select a valid delivery address.',
+      );
+      return;
+    }
 
-    const message = `Hello DKD Fruits!
-
-I would like to enquire about fruit prices.
-
-CUSTOMER DETAILS
-
-Customer Type: ${customerType}
-Name: ${name}
-Email: ${email}
-Phone: ${phone}
-${businessDetails}
-
-SELECTED DELIVERY ADDRESS
-
-Address Type: ${selectedAddress.label || 'Not provided'}
-Address: ${address || 'Not provided'}
-PIN Code: ${pincode || 'Not provided'}
-
-FRUITS REQUIRED
-
-${fruits}
-
-Please share your prices and available quantities.
-
-Thank you!`;
-
-    const whatsappUrl =
-      `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
-
+    // BACKEND REQUEST
     try {
       setSending(true);
-      await Linking.openURL(whatsappUrl);
-    } catch (error) {
+
+      const token = await AsyncStorage.getItem('dkd_token');
+
+      if (!token) {
+        Alert.alert(
+          'Login Required',
+          'Your login session has expired. Please log in again.',
+        );
+        return;
+      }
+
+      const response = await API.post(
+        '/bulk-enquiries',
+        {
+          name,
+          phone,
+          customerType,
+          businessName:
+            customerType === 'Business' ? businessName : '',
+          businessType:
+            customerType === 'Business' ? businessType : '',
+          fruits,
+          deliveryAddress: address,
+          addressType: selectedAddress.label || 'Home',
+          pincode,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+
       Alert.alert(
-        'Unable to Open WhatsApp',
-        'Please install WhatsApp or try again.',
+        'Enquiry Submitted Successfully',
+        `Your bulk enquiry has been submitted to DKD Fruits.\n\nEnquiry ID: ${
+          response.data.enquiryId
+        }\n\nYou can check your enquiry status in the app.`,
+        [
+          {
+            text: 'OK',
+            onPress: async () => {
+              await loadMyEnquiries();
+              navigation.goBack();
+            },
+          },
+        ],
+      );
+    } catch (error) {
+      console.log(
+        'BULK ENQUIRY SUBMISSION ERROR:',
+        error.response?.data || error.message,
+      );
+
+      Alert.alert(
+        'Submission Failed',
+        error.response?.data?.message ||
+          'Unable to submit your enquiry. Please check your internet connection and try again.',
       );
     } finally {
       setSending(false);
@@ -525,13 +661,15 @@ Thank you!`;
                         }
                       />
 
-                        <EditableInfoRow
+                      <EditableInfoRow
                         icon="briefcase-outline"
                         label="Business Type"
                         value={form.businessType}
-                        onChangeText={value => updateField('businessType', value)}
+                        onChangeText={value =>
+                          updateField('businessType', value)
+                        }
                         last
-                        />
+                      />
                     </>
                   )}
                 </>
@@ -618,6 +756,133 @@ Thank you!`;
             )}
           </View>
 
+          {/* MY BULK ENQUIRIES AND QUOTATIONS */}
+
+          <Section title="My Bulk Enquiries">
+            <View style={[styles.card, styles.cardPadded]}>
+              {enquiriesLoading ? (
+                <ActivityIndicator
+                  color={colors.primary}
+                  style={styles.loader}
+                />
+              ) : myEnquiries.length === 0 ? (
+                <Text style={styles.helperText}>
+                  You have not submitted any bulk enquiries yet.
+                </Text>
+              ) : (
+                myEnquiries.map(enquiry => {
+                  const quotation = enquiry.quotation;
+
+                  const status = String(enquiry.status || '')
+                    .replace(/_/g, ' ')
+                    .toUpperCase();
+
+                  return (
+                    <View
+                      key={enquiry.enquiryId}
+                      style={styles.enquiryItem}>
+                      <Text style={styles.enquiryId}>
+                        Enquiry ID: {enquiry.enquiryId}
+                      </Text>
+
+                      <View style={styles.statusBadge}>
+                        <Text style={styles.statusText}>
+                          {status}
+                        </Text>
+                      </View>
+
+                      <Text style={styles.enquiryFruits}>
+                        {enquiry.fruits}
+                      </Text>
+
+                      {quotation && (
+                        <View style={styles.quotationBox}>
+                          <Text style={styles.quotationTitle}>
+                            DKD Fruits Quotation
+                          </Text>
+
+                          {quotation.items?.map((item, index) => (
+                            <View
+                              key={`${item.fruitName}-${index}`}
+                              style={styles.quotationRow}>
+                              <View style={{flex: 1}}>
+                                <Text style={styles.quotationFruit}>
+                                  {item.fruitName}
+                                </Text>
+
+                                <Text style={styles.quotationQuantity}>
+                                  {item.quantity} {item.unit}
+                                  {' × '}
+                                  ₹{Number(item.unitPrice).toFixed(2)}
+                                </Text>
+                              </View>
+
+                              <Text style={styles.quotationAmount}>
+                                ₹{Number(item.itemTotal).toFixed(2)}
+                              </Text>
+                            </View>
+                          ))}
+
+                          <View style={styles.quotationDivider} />
+
+                          <Text style={styles.quotationTotalRow}>
+                            Subtotal: ₹
+                            {Number(quotation.subtotal || 0).toFixed(2)}
+                          </Text>
+
+                          <Text style={styles.quotationTotalRow}>
+                            Delivery Charge: ₹
+                            {Number(
+                              quotation.deliveryCharge || 0,
+                            ).toFixed(2)}
+                          </Text>
+
+                          <View style={styles.quotationDivider} />
+
+                          <Text style={styles.grandTotal}>
+                            Grand Total: ₹
+                            {Number(
+                              quotation.grandTotal || 0,
+                            ).toFixed(2)}
+                          </Text>
+
+                          {!!quotation.adminNote && (
+                            <Text style={styles.adminNote}>
+                              Admin Note: {quotation.adminNote}
+                            </Text>
+                          )}
+
+                          {enquiry.status === 'quotation_sent' && (
+                            <TouchableOpacity
+                              style={styles.acceptButton}
+                              disabled={acceptingId === enquiry.enquiryId}
+                              onPress={() =>
+                                handleAcceptQuotation(enquiry.enquiryId)
+                              }>
+                              {acceptingId === enquiry.enquiryId ? (
+                                <ActivityIndicator color="#FFFFFF" />
+                              ) : (
+                                <Text style={styles.acceptButtonText}>
+                                  Accept Quotation
+                                </Text>
+                              )}
+                            </TouchableOpacity>
+                          )}
+
+                          {enquiry.status === 'confirmed' && (
+                            <Text style={styles.confirmedText}>
+                              ✓ Quotation Accepted
+                            </Text>
+                          )}
+                        </View>
+                      )}
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          </Section>
+
           {/* FRUIT REQUIREMENTS */}
 
           <Section title="Fruits Required">
@@ -648,7 +913,7 @@ Thank you!`;
             </View>
           </Section>
 
-          {/* WHATSAPP BUTTON */}
+          {/* BULK ENQUIRY SUBMIT BUTTON */}
 
           <TouchableOpacity
             style={[styles.submitButton, sending && styles.disabledButton]}
@@ -659,14 +924,14 @@ Thank you!`;
               <ActivityIndicator color="#FFFFFF" />
             ) : (
               <MaterialCommunityIcons
-                name="whatsapp"
+                name="send"
                 size={22}
                 color="#FFFFFF"
               />
             )}
 
             <Text style={styles.submitText}>
-              {sending ? 'Opening WhatsApp...' : 'Send Enquiry on WhatsApp'}
+              {sending ? 'Submitting Enquiry...' : 'Submit Bulk Enquiry'}
             </Text>
           </TouchableOpacity>
 
@@ -678,7 +943,7 @@ Thank you!`;
             />
 
             <Text style={styles.secureText}>
-              Your enquiry details will be shared through WhatsApp.
+              Your enquiry will be securely submitted to DKD Fruits.
             </Text>
           </View>
 
@@ -1069,6 +1334,132 @@ const styles = StyleSheet.create({
     color: '#999999',
     fontSize: 11,
     marginTop: 4,
+  },
+
+  /* NEW: BULK ENQUIRY & QUOTATION STYLES */
+
+  enquiryItem: {
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEEEEE',
+  },
+
+  enquiryId: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.primary,
+    marginBottom: 8,
+  },
+
+  statusBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#EAF5EC',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    marginBottom: 8,
+  },
+
+  statusText: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: colors.primary,
+  },
+
+  enquiryFruits: {
+    fontSize: 13,
+    color: '#555555',
+    marginBottom: 10,
+  },
+
+  quotationBox: {
+    backgroundColor: '#F8FAF8',
+    borderWidth: 1,
+    borderColor: '#E3EAE3',
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 8,
+  },
+
+  quotationTitle: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: colors.primary,
+    marginBottom: 12,
+  },
+
+  quotationRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+
+  quotationFruit: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#222222',
+  },
+
+  quotationQuantity: {
+    fontSize: 11,
+    color: '#777777',
+    marginTop: 3,
+  },
+
+  quotationAmount: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#222222',
+  },
+
+  quotationDivider: {
+    height: 1,
+    backgroundColor: '#DDDDDD',
+    marginVertical: 10,
+  },
+
+  quotationTotalRow: {
+    fontSize: 13,
+    color: '#555555',
+    marginVertical: 3,
+  },
+
+  grandTotal: {
+    fontSize: 17,
+    fontWeight: '900',
+    color: colors.primary,
+    marginTop: 5,
+  },
+
+  adminNote: {
+    fontSize: 12,
+    color: '#555555',
+    marginTop: 12,
+    lineHeight: 18,
+  },
+
+  acceptButton: {
+    backgroundColor: colors.primary,
+    borderRadius: 10,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 16,
+  },
+
+  acceptButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+
+  confirmedText: {
+    color: '#208447',
+    fontSize: 14,
+    fontWeight: '900',
+    marginTop: 14,
+    textAlign: 'center',
   },
 });
 

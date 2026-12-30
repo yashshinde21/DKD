@@ -9,6 +9,7 @@ import {
   StatusBar,
   Alert,
   ActivityIndicator,
+  Modal,
 } from 'react-native';
 
 import {useCart} from '../context/CartContext';
@@ -94,6 +95,9 @@ const ProfileScreen = ({navigation}) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+const [quotationHistory, setQuotationHistory] = useState([]);
+const [quotationsLoading, setQuotationsLoading] = useState(false);
+const [selectedHistoryQuotation, setSelectedHistoryQuotation] = useState(null);
 
   const isFocused = useIsFocused();
 
@@ -171,6 +175,35 @@ const ProfileScreen = ({navigation}) => {
     }
   }, []);
 
+  /* ---------------- LOAD QUOTATION HISTORY ---------------- */
+
+const loadQuotationHistory = useCallback(async () => {
+  try {
+    setQuotationsLoading(true);
+
+    const token = await AsyncStorage.getItem('dkd_token');
+
+    if (!token) {
+      return;
+    }
+
+const response = await API.get('/bulk-enquiries/quotation-history', {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+setQuotationHistory(response.data.quotations || []);
+  } catch (error) {
+    console.log(
+      'QUOTATION HISTORY ERROR:',
+      error.response?.data || error.message,
+    );
+  } finally {
+    setQuotationsLoading(false);
+  }
+}, []);
+
   /* ---------------- LOAD ADDRESSES ---------------- */
 
   const refreshAddresses = useCallback(async () => {
@@ -198,14 +231,20 @@ const ProfileScreen = ({navigation}) => {
   }, []);
 
   // Refresh profile and addresses when screen gets focus
-  useEffect(() => {
-    const unsubscribe = navigation.addListener('focus', () => {
-      fetchProfile();
-      refreshAddresses();
-    });
+useEffect(() => {
+  const unsubscribe = navigation.addListener('focus', () => {
+    fetchProfile();
+    refreshAddresses();
+    loadQuotationHistory();
+  });
 
-    return unsubscribe;
-  }, [navigation, fetchProfile, refreshAddresses]);
+  return unsubscribe;
+}, [
+  navigation,
+  fetchProfile,
+  refreshAddresses,
+  loadQuotationHistory,
+]);
 
   // Called by address sheet after add / edit / delete / select
   const handleAddressChange = (updatedAddresses, updatedSelectedId) => {
@@ -535,6 +574,59 @@ const ProfileScreen = ({navigation}) => {
           />
         </Section>
 
+        {/* QUOTATION HISTORY */}
+
+<Section title="Quotation History">
+  {quotationsLoading ? (
+    <ActivityIndicator
+      size="small"
+      color={colors.primary}
+      style={{padding: 20}}
+    />
+  ) : quotationHistory.length === 0 ? (
+    <Text style={styles.infoMissing}>
+      No accepted quotations yet.
+    </Text>
+  ) : (
+    quotationHistory.map((enquiry, index) => (
+<TouchableOpacity
+  key={enquiry.enquiryId || index}
+  style={styles.infoRow}
+  activeOpacity={0.8}
+  onPress={() => setSelectedHistoryQuotation(enquiry)}>
+  <View style={styles.iconBox}>
+    <MaterialCommunityIcons
+      name="file-document-check-outline"
+      size={20}
+      color={colors.primary}
+    />
+  </View>
+
+  <View style={styles.rowContent}>
+    <Text style={styles.infoLabel}>
+      Enquiry ID
+    </Text>
+
+    <Text style={styles.infoValue}>
+      {enquiry.enquiryId}
+    </Text>
+
+    <Text style={styles.infoValue}>
+      Total: ₹
+      {Number(
+        enquiry.quotation?.grandTotal || 0,
+      ).toFixed(2)}
+    </Text>
+
+    <Text style={styles.activeText}>
+      Accepted
+    </Text>
+  </View>
+</TouchableOpacity>
+    ))
+  )}
+</Section>
+
         {/* LOGOUT */}
 
         <TouchableOpacity
@@ -568,6 +660,64 @@ const ProfileScreen = ({navigation}) => {
           Your trusted fruit partner
         </Text>
       </ScrollView>
+
+      {/* QUOTATION HISTORY DETAILS MODAL */}
+
+<Modal
+  visible={!!selectedHistoryQuotation}
+  transparent
+  animationType="slide"
+  onRequestClose={() => setSelectedHistoryQuotation(null)}>
+  <View style={styles.modalOverlay}>
+    <View style={styles.quotationModal}>
+      <Text style={styles.quotationTitle}>
+        DKD Fruits Quotation
+      </Text>
+
+      <Text style={styles.infoValue}>
+        Enquiry ID: {selectedHistoryQuotation?.enquiryId}
+      </Text>
+
+      {selectedHistoryQuotation?.quotation?.items?.map(
+        (item, index) => (
+          <View key={index} style={styles.infoRow}>
+            <View style={styles.rowContent}>
+              <Text style={styles.infoValue}>
+                {item.name}
+              </Text>
+
+              <Text style={styles.infoLabel}>
+                Quantity: {item.quantity}
+              </Text>
+
+              <Text style={styles.infoLabel}>
+                Price: ₹{Number(item.price || 0).toFixed(2)}
+              </Text>
+
+              <Text style={styles.infoValue}>
+                Subtotal: ₹
+                {Number(item.subtotal || 0).toFixed(2)}
+              </Text>
+            </View>
+          </View>
+        ),
+      )}
+
+      <Text style={styles.infoValue}>
+        Grand Total: ₹
+        {Number(
+          selectedHistoryQuotation?.quotation?.grandTotal || 0,
+        ).toFixed(2)}
+      </Text>
+
+      <TouchableOpacity
+        style={styles.retryButton}
+        onPress={() => setSelectedHistoryQuotation(null)}>
+        <Text style={styles.retryButtonText}>Close</Text>
+      </TouchableOpacity>
+    </View>
+  </View>
+</Modal>
 
       {/* DELIVERY ADDRESS BOTTOM SHEET */}
 
@@ -899,6 +1049,31 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '800',
   },
+
+modalOverlay: {
+  flex: 1,
+  backgroundColor: 'rgba(0,0,0,0.5)',
+  justifyContent: 'center',
+  alignItems: 'center',
+  padding: 20,
+},
+
+quotationModal: {
+  width: '100%',
+  maxHeight: '80%',
+  backgroundColor: '#FFFFFF',
+  borderRadius: 20,
+  padding: 20,
+},
+
+quotationTitle: {
+  fontSize: 20,
+  fontWeight: '900',
+  color: colors.primary,
+  marginBottom: 12,
+  textAlign: 'center',
+},
+
 });
 
 export default ProfileScreen;

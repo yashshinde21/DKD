@@ -33,10 +33,15 @@ const addressLine = a =>
   a.fullAddress ||
   [a.house, a.area, a.landmark, a.city, a.state, a.pincode]
     .filter(Boolean)
-    .join(', ');
 
-const CheckoutScreen = ({navigation}) => {
+const CheckoutScreen = ({navigation, route}) => {
   const isFocused = useIsFocused();
+
+const isBulkCheckout = route.params?.mode === 'bulk';
+const enquiryId = route.params?.enquiryId;
+
+const [bulkEnquiry, setBulkEnquiry] = useState(null);
+const [bulkLoading, setBulkLoading] = useState(false);
 
   const {cart, products, cartCount, cartTotal, clearCart} = useCart();
 
@@ -52,9 +57,23 @@ const CheckoutScreen = ({navigation}) => {
 
   const [popup, setPopup] = useState(null);
 
-  const cartItems = products.filter(item => (cart[item.id] || 0) > 0);
 
-  const address = addresses.find(a => a.id === selectedId) || null;
+const cartItems = products.filter(item => (cart[item.id] || 0) > 0);
+
+const bulkItems = bulkEnquiry?.quotation?.items || [];
+
+const checkoutItems = isBulkCheckout ? bulkItems : cartItems;
+
+const checkoutCount = isBulkCheckout
+  ? bulkItems.length
+  : cartCount;
+
+const checkoutTotal = isBulkCheckout
+  ? Number(bulkEnquiry?.quotation?.grandTotal || 0)
+  : cartTotal;
+
+const address = addresses.find(a => a.id === selectedId) || null;
+
 
   const applyAddresses = (list, id) => {
     setAddresses(list);
@@ -101,6 +120,59 @@ const CheckoutScreen = ({navigation}) => {
     }
   }, [isFocused, refreshAddresses]);
 
+
+useEffect(() => {
+  const loadBulkQuotation = async () => {
+    try {
+      setBulkLoading(true);
+
+      const token = await AsyncStorage.getItem('dkd_token');
+
+      if (!token) {
+        throw new Error('Your session expired. Please log in again.');
+      }
+
+      const response = await API.get('/bulk-enquiries/my-enquiries', {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const enquiry = (response.data.enquiries || []).find(
+        item => item.id === enquiryId,
+      );
+
+      if (!enquiry) {
+        throw new Error('Bulk enquiry not found.');
+      }
+
+      if (enquiry.status !== 'quotation_sent' || !enquiry.quotation) {
+        throw new Error('This enquiry does not have an active quotation.');
+      }
+
+      setBulkEnquiry(enquiry);
+    } catch (error) {
+      console.log(
+        'BULK CHECKOUT ERROR:',
+        error.response?.data || error.message,
+      );
+
+      setBulkEnquiry(null);
+      showError(
+        'Quotation unavailable',
+        error.response?.data?.message || error.message,
+      );
+    } finally {
+      setBulkLoading(false);
+    }
+  };
+
+  if (isFocused && isBulkCheckout && enquiryId) {
+    loadBulkQuotation();
+  }
+}, [isFocused, isBulkCheckout, enquiryId]);
+
+
   const showError = (title, message) => {
     setPopup({
       success: false,
@@ -110,88 +182,114 @@ const CheckoutScreen = ({navigation}) => {
     });
   };
 
-  const showOrderSuccess = (orderId, total, method) => {
+const showOrderSuccess = (orderId, total, method) => {
+  if (!isBulkCheckout) {
     clearCart();
+  }
 
-    setPopup({
-      success: true,
-      title: 'Order placed!',
-      message:
-        `Order #${orderId}\n` +
-        `${money(total)}\n` +
-        (method === 'COD'
-          ? 'Payment: Cash on Delivery'
-          : 'Payment: Online Payment - Successful'),
-      button: 'Continue shopping',
-    });
+  setPopup({
+    success: true,
+    title: 'Order placed!',
+    message:
+      `Order #${orderId}\n` +
+      `${money(total)}\n` +
+      (method === 'COD'
+        ? 'Payment: Cash on Delivery'
+        : 'Payment: Online Payment - Successful'),
+    button: 'Continue shopping',
+  });
+};
+
+
+
+const getCheckoutDetails = async () => {
+  if (isBulkCheckout) {
+    if (!bulkEnquiry?.quotation?.items?.length) {
+      throw new Error('Bulk quotation items are unavailable.');
+    }
+  } else if (!cartItems.length) {
+    throw new Error('Your cart is empty.');
+  }
+
+  if (!address) {
+    setSheetVisible(true);
+    return null;
+  }
+
+  const fullAddress = addressLine(address);
+
+  if (!fullAddress.trim()) {
+    throw new Error('Please update your delivery address.');
+  }
+
+  const token = await AsyncStorage.getItem('dkd_token');
+
+  if (!token) {
+    throw new Error('Your session expired. Please log in again.');
+  }
+
+  return {
+    token,
+    enquiryId: isBulkCheckout ? enquiryId : null,
+    items: isBulkCheckout
+      ? []
+      : cartItems.map(item => ({
+          productId: String(item.id),
+          quantity: cart[item.id],
+        })),
+    shippingAddress: {
+      id: address.id,
+      label: address.label || 'Delivery Address',
+      house: address.house || '',
+      landmark: address.landmark || '',
+      fullAddress,
+    },
   };
+};
 
-  const getCheckoutDetails = async () => {
-    if (!cartItems.length) {
-      throw new Error('Your cart is empty.');
-    }
 
-    if (!address) {
-      setSheetVisible(true);
-      return null;
-    }
-
-    const fullAddress = addressLine(address);
-
-    if (!fullAddress.trim()) {
-      throw new Error('Please update your delivery address.');
-    }
-
-    const token = await AsyncStorage.getItem('dkd_token');
-
-    if (!token) {
-      throw new Error('Your session expired. Please log in again.');
-    }
-
-    return {
-      token,
-      items: cartItems.map(item => ({
-        productId: String(item.id),
-        quantity: cart[item.id],
-      })),
-      shippingAddress: {
-        id: address.id,
-        label: address.label || 'Delivery Address',
-        house: address.house || '',
-        landmark: address.landmark || '',
-        fullAddress,
-      },
-    };
-  };
 
   // Existing Cash on Delivery flow.
-  const placeCODOrder = async (token, items, shippingAddress) => {
-    const {data} = await API.post(
-      '/orders',
-      {
+
+const placeCODOrder = async (token, items, shippingAddress) => {
+  const endpoint = isBulkCheckout
+    ? '/orders/bulk/cod'
+    : '/orders';
+
+  const requestBody = isBulkCheckout
+    ? {
+        enquiryId,
+        shippingAddress,
+      }
+    : {
         items,
         shippingAddress,
         paymentMethod: 'COD',
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      },
-    );
+      };
 
-    if (!data?.success || !data.orderId) {
-      throw new Error(
-        data?.message || 'Unable to place your order.',
-      );
-    }
+  const {data} = await API.post(
+    endpoint,
+    requestBody,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    },
+  );
 
-    showOrderSuccess(
-      data.orderId,
-      data.order?.totalAmount ?? cartTotal,
-      'COD',
+  if (!data?.success || !data.orderId) {
+    throw new Error(
+      data?.message || 'Unable to place your order.',
     );
-  };
+  }
+
+  showOrderSuccess(
+    data.orderId,
+    data.order?.totalAmount ?? checkoutTotal,
+    'COD',
+  );
+};
+
 
   // Razorpay online payment flow.
   const placeOnlineOrder = async (token, items, shippingAddress) => {
@@ -278,9 +376,12 @@ const CheckoutScreen = ({navigation}) => {
   };
 
   const handlePlaceOrder = async () => {
-    if (placingOrder || !cartItems.length) {
-      return;
-    }
+if (
+  placingOrder ||
+  (isBulkCheckout ? !bulkEnquiry : !cartItems.length)
+) {
+  return;
+}
 
     try {
       setPlacingOrder(true);
@@ -291,7 +392,7 @@ const CheckoutScreen = ({navigation}) => {
         return;
       }
 
-      const {token, items, shippingAddress} = checkout;
+const {token, items, shippingAddress} = checkout;
 
       if (paymentMethod === 'COD') {
         await placeCODOrder(token, items, shippingAddress);
@@ -344,9 +445,12 @@ const CheckoutScreen = ({navigation}) => {
     }
   };
 
-  const disabled =
-    placingOrder || addressLoading || !cartItems.length;
-
+const disabled =
+  placingOrder ||
+  addressLoading ||
+  (isBulkCheckout
+    ? bulkLoading || !bulkEnquiry
+    : !cartItems.length);
   return (
     <SafeAreaView
       style={styles.screen}
@@ -506,66 +610,80 @@ const CheckoutScreen = ({navigation}) => {
             </View>
           </View>
 
-          {/* Order summary */}
-          <View style={styles.card}>
-            <Text style={styles.title}>
-              Order summary ({cartCount})
-            </Text>
 
-            {cartItems.map(item => (
-              <View
-                key={String(item.id)}
-                style={styles.row}>
+{/* Order summary */}
+<View style={styles.card}>
+  <Text style={styles.title}>
+    {isBulkCheckout ? 'Bulk quotation summary' : `Order summary (${cartCount})`}
+  </Text>
 
-                <View style={styles.flex}>
-                  <Text style={styles.body}>
-                    {item.name}
-                  </Text>
+  {checkoutItems.map((item, index) => (
+    <View
+      key={isBulkCheckout ? `${item.fruitName}-${index}` : String(item.id)}
+      style={styles.row}>
+      <View style={styles.flex}>
+        <Text style={styles.body}>
+          {isBulkCheckout ? item.fruitName : item.name}
+        </Text>
 
-                  <Text style={styles.muted}>
-                    {cart[item.id]} × {money(item.price)}
-                  </Text>
-                </View>
+        <Text style={styles.muted}>
+          {isBulkCheckout
+            ? `${item.quantity} ${item.unit} × ${money(item.unitPrice)}`
+            : `${cart[item.id]} × ${money(item.price)}`}
+        </Text>
+      </View>
 
-                <Text style={styles.body}>
-                  {money(
-                    Number(item.price || 0) * cart[item.id],
-                  )}
-                </Text>
-              </View>
-            ))}
+      <Text style={styles.body}>
+        {money(
+          isBulkCheckout
+            ? item.itemTotal
+            : Number(item.price || 0) * cart[item.id],
+        )}
+      </Text>
+    </View>
+  ))}
 
-            <View style={[styles.row, styles.divider]}>
-              <Text style={styles.muted}>
-                Delivery charges
-              </Text>
+  <View style={[styles.row, styles.divider]}>
+    <Text style={styles.muted}>Subtotal</Text>
+    <Text style={styles.muted}>
+      {money(
+        isBulkCheckout
+          ? bulkEnquiry?.quotation?.subtotal
+          : cartTotal,
+      )}
+    </Text>
+  </View>
 
-              <Text style={styles.muted}>
-                To be calculated
-              </Text>
-            </View>
+  <View style={styles.row}>
+    <Text style={styles.muted}>Delivery charges</Text>
+    <Text style={styles.muted}>
+      {isBulkCheckout
+        ? money(bulkEnquiry?.quotation?.deliveryCharge)
+        : 'To be calculated'}
+    </Text>
+  </View>
 
-            <View style={styles.row}>
-              <Text style={styles.body}>
-                Total before delivery
-              </Text>
+  <View style={styles.row}>
+    <Text style={styles.body}>Grand Total</Text>
+    <Text style={styles.total}>
+      {money(checkoutTotal)}
+    </Text>
+  </View>
+</View>
 
-              <Text style={styles.total}>
-                {money(cartTotal)}
-              </Text>
-            </View>
-          </View>
         </ScrollView>
 
         {/* Bottom checkout bar */}
         <View style={styles.footer}>
           <View style={styles.flex}>
             <Text style={styles.total}>
-              {money(cartTotal)}
+              {money(checkoutTotal)}
             </Text>
 
             <Text style={styles.muted}>
-              Plus delivery
+              {isBulkCheckout
+                ? 'Quotation total including delivery'
+                : 'Plus delivery'}
             </Text>
           </View>
 
@@ -581,11 +699,13 @@ const CheckoutScreen = ({navigation}) => {
               <ActivityIndicator color="#FFF" />
             ) : (
               <Text style={styles.buttonText}>
-                {!address
-                  ? 'Add address'
-                  : paymentMethod === 'COD'
-                    ? 'Place order'
-                    : 'Pay now'}
+                {bulkLoading
+                  ? 'Loading quotation...'
+                  : !address
+                    ? 'Add address'
+                    : paymentMethod === 'COD'
+                      ? 'Place order'
+                      : 'Pay now'}
               </Text>
             )}
           </TouchableOpacity>

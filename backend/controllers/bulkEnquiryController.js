@@ -187,13 +187,17 @@ export const getCustomerBulkEnquiries = async (req, res) => {
       .where('customerEmail', '==', email)
       .get();
 
-    const enquiries = snapshot.docs
-      .map(doc => doc.data())
-      .sort((a, b) => {
-        const dateA = a.createdAt?.toMillis?.() || 0;
-        const dateB = b.createdAt?.toMillis?.() || 0;
-        return dateB - dateA;
-      });
+const enquiries = snapshot.docs
+  .map(doc => ({
+    id: doc.id,
+    ...doc.data(),
+  }))
+  .filter(enquiry => enquiry.status !== 'confirmed')
+  .sort((a, b) => {
+    const dateA = a.createdAt?.toMillis?.() || 0;
+    const dateB = b.createdAt?.toMillis?.() || 0;
+    return dateB - dateA;
+  });
 
     return res.status(200).json({
       success: true,

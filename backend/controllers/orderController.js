@@ -179,6 +179,153 @@ export const placeOrder = async (req, res) => {
   }
 };
 
+
+export const placeBulkCODOrder = async (req, res) => {
+  try {
+    const customerEmail = req.user.email?.trim().toLowerCase();
+    const { enquiryId, shippingAddress } = req.body;
+
+    if (!customerEmail || !enquiryId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Customer authentication and enquiry ID are required.',
+      });
+    }
+
+    if (
+      !shippingAddress ||
+      typeof shippingAddress.fullAddress !== 'string' ||
+      !shippingAddress.fullAddress.trim()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please select a valid delivery address.',
+      });
+    }
+
+    const enquiryRef = db.collection('bulkEnquiries').doc(enquiryId);
+    const orderRef = db.collection('orders').doc();
+
+    const result = await db.runTransaction(async transaction => {
+      const enquirySnapshot = await transaction.get(enquiryRef);
+
+      if (!enquirySnapshot.exists) {
+        throw new Error('Bulk enquiry not found.');
+      }
+
+      const enquiry = enquirySnapshot.data();
+
+      if (enquiry.customerEmail?.trim().toLowerCase() !== customerEmail) {
+        throw new Error('You are not authorized to accept this quotation.');
+      }
+
+      if (enquiry.status === 'confirmed' && enquiry.orderId) {
+        return {
+          alreadyPlaced: true,
+          orderId: enquiry.orderId,
+        };
+      }
+
+      if (enquiry.status !== 'quotation_sent' || !enquiry.quotation) {
+        throw new Error('This quotation is no longer available for acceptance.');
+      }
+
+      const quotation = enquiry.quotation;
+
+      if (
+        !Array.isArray(quotation.items) ||
+        quotation.items.length === 0 ||
+        !Number.isFinite(Number(quotation.grandTotal))
+      ) {
+        throw new Error('Invalid quotation details.');
+      }
+
+      const customerSnapshot = await transaction.get(
+        db.collection('customers').doc(customerEmail),
+      );
+
+      if (!customerSnapshot.exists) {
+        throw new Error('Customer profile not found.');
+      }
+
+      const customerData = customerSnapshot.data();
+      const profile = customerData.profile || customerData;
+
+      const orderItems = quotation.items.map(item => ({
+        name: item.fruitName,
+        price: Number(item.unitPrice),
+        quantity: Number(item.quantity),
+        unit: item.unit || 'kg',
+        itemTotal: Number(item.itemTotal),
+        imageUrl: '',
+      }));
+
+      const orderData = {
+        orderId: orderRef.id,
+        customerEmail,
+        customerName: profile.name || customerData.name || '',
+        customerPhone: profile.phone || customerData.phone || '',
+        items: orderItems,
+        shippingAddress: { ...shippingAddress },
+        subtotal: Number(quotation.subtotal),
+        deliveryCharge: Number(quotation.deliveryCharge),
+        totalAmount: Number(quotation.grandTotal),
+        paymentMethod: 'COD',
+        paymentStatus: 'pending',
+        orderStatus: 'placed',
+        orderType: 'bulk',
+        bulkEnquiryId: enquiryId,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      transaction.set(orderRef, orderData);
+
+      transaction.update(enquiryRef, {
+        status: 'confirmed',
+        customerAccepted: true,
+        acceptedAt: new Date(),
+        orderId: orderRef.id,
+        paymentMethod: 'COD',
+        updatedAt: new Date(),
+      });
+
+      return {
+        alreadyPlaced: false,
+        orderId: orderRef.id,
+        order: orderData,
+      };
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: result.alreadyPlaced
+        ? 'This quotation already has an order.'
+        : 'Bulk COD order placed successfully.',
+      orderId: result.orderId,
+      order: result.order || null,
+    });
+  } catch (error) {
+    console.error('PLACE BULK COD ORDER ERROR:', error);
+
+    const clientErrors = [
+      'Bulk enquiry not found.',
+      'You are not authorized to accept this quotation.',
+      'This quotation is no longer available for acceptance.',
+      'Invalid quotation details.',
+      'Customer profile not found.',
+    ];
+
+    return res.status(
+      clientErrors.includes(error.message) ? 400 : 500,
+    ).json({
+      success: false,
+      message: error.message || 'Unable to place bulk order.',
+    });
+  }
+};
+
+
 // Create Razorpay payment order.
 export const createRazorpayOrder = async (req, res) => {
   try {

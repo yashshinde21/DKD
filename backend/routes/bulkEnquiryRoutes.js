@@ -20,5 +20,12 @@ router.get('/my-enquiries', authenticateToken, getCustomerBulkEnquiries);
 
 // CUSTOMER: ACCEPT QUOTATION
 router.patch('/:enquiryId/accept', authenticateToken, acceptBulkQuotation);
+// CUSTOMER: GET ACCEPTED QUOTATION HISTORY
+router.get(
+  '/quotation-history',
+  authenticateToken,
+  getCustomerQuotationHistory,
+);
+
 
 export default router;

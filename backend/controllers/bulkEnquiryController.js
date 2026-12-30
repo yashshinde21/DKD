@@ -286,3 +286,42 @@ export const acceptBulkQuotation = async (req, res) => {
     });
   }
 };
+
+// CUSTOMER: GET ACCEPTED QUOTATION HISTORY
+export const getCustomerQuotationHistory = async (req, res) => {
+  try {
+    const email = String(req.user?.email || '')
+      .trim()
+      .toLowerCase();
+
+    const snapshot = await db
+      .collection('bulkEnquiries')
+      .where('customerEmail', '==', email)
+      .get();
+
+    const quotations = snapshot.docs
+      .map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+      }))
+      .filter(enquiry => enquiry.status === 'confirmed')
+      .sort((a, b) => {
+        const dateA = a.acceptedAt?.toMillis?.() || 0;
+        const dateB = b.acceptedAt?.toMillis?.() || 0;
+        return dateB - dateA;
+      });
+
+    return res.status(200).json({
+      success: true,
+      totalQuotations: quotations.length,
+      quotations,
+    });
+  } catch (error) {
+    console.error('GET QUOTATION HISTORY ERROR:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to retrieve quotation history.',
+    });
+  }
+};

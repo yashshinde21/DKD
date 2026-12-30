@@ -5,6 +5,7 @@ import {
   submitBulkEnquiry,
   getCustomerBulkEnquiries,
   acceptBulkQuotation,
+  getCustomerQuotationHistory,
 } from '../controllers/bulkEnquiryController.js';
 
 import { authenticateToken } from '../middleware/authMiddleware.js';
